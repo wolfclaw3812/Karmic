@@ -1,4 +1,53 @@
 {
   "_TODO": "Define the Floor 1 non-combat encounter pool.",
-  "entries": []
+  "entries": [
+    {
+      "id": 1,
+      "name": "Encounter 1",
+      "weight": 0,
+      "preDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "This is a test non-combat encounter."
+        }
+      ],
+      "decision": {
+        "prompt": "What do you do?",
+        "options": [
+          {
+            "id": 1,
+            "label": "Option 1",
+            "effects": [],
+            "outcomeDialogue": [
+              {
+                "speakerID": 0,
+                "speakerName": "Player",
+                "text": "You chose Option 1."
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "label": "Option 2",
+            "effects": [],
+            "outcomeDialogue": [
+              {
+                "speakerID": 0,
+                "speakerName": "Player",
+                "text": "You chose Option 2."
+              }
+            ]
+          }
+        ]
+      },
+      "postDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "You continue on your way."
+        }
+      ]
+    }
+  ]
 }

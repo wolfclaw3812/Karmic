@@ -1,5 +1,7 @@
 package karmic.map;
 
+import karmic.engine.GameRandom;
+
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,6 +16,8 @@ public final class FloorMapGeneratorTest {
         configurableColumnBoundsAreHonored();
         singleConnectionLayoutsRemainReachable();
         multipleConnectionLayoutsHonorTheirMinimum();
+        firstColumnHonorsMinimumNodeCount();
+        generatorConsumesTheSharedRandomStream();
     }
 
     private static void standardMapsAreDeterministicAndReachable() {
@@ -48,6 +52,26 @@ public final class FloorMapGeneratorTest {
         for (int seed = 0; seed < 100; seed++) {
             checkReachabilityAndEdges(GENERATOR.generate(1, seed, config), config);
         }
+    }
+
+    private static void firstColumnHonorsMinimumNodeCount() {
+        FloorMapGenerator.MapConfig config = new FloorMapGenerator.MapConfig(1, 1, 2, 4, 1, 1);
+        for (int seed = 0; seed < 100; seed++) {
+            FloorMapGenerator.FloorMap map = GENERATOR.generate(1, seed, config);
+            check(map.columns().get(0).size() >= config.minNodesPerColumn(),
+                "the start node connects to every first-column node");
+        }
+    }
+
+    private static void generatorConsumesTheSharedRandomStream() {
+        FloorMapGenerator.MapConfig config = FloorMapGenerator.MapConfig.standard();
+        GameRandom first = new GameRandom(99);
+        GameRandom second = new GameRandom(99);
+        FloorMapGenerator.FloorMap firstMap = GENERATOR.generate(1, first, config);
+        FloorMapGenerator.FloorMap secondMap = GENERATOR.generate(1, second, config);
+        check(firstMap.equals(secondMap), "shared RNG streams with the same seed must produce the same map");
+        check(first.nextInt(0, 1000) == second.nextInt(0, 1000),
+            "map generation must consume the caller's RNG rather than reseeding internally");
     }
 
     private static void checkReachabilityAndEdges(

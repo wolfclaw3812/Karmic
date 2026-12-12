@@ -1,4 +1,74 @@
 {
   "_TODO": "Define the Floor 1 enemy encounter pool.",
-  "entries": []
+  "entries": [
+    {
+      "id": 1,
+      "name": "Encounter 1",
+      "weight": 0,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 1
+        }
+      ],
+      "preDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "This is a test dialogue."
+        },
+        {
+          "speakerID": 1,
+          "speakerName": "Unlucky Fool",
+          "text": "Why must it be me?"
+        },
+        {
+          "speakerID": 0,
+          "speakerName": "Not Much Luckier",
+          "text": "Unlucky you."
+        }
+      ],
+      "postDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "Post-encounter dialogue."
+        },
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "Fascinating."
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Encounter 2",
+      "weight": 0,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 2
+        },
+        {
+          "slot": 2,
+          "enemyID": 2
+        }
+      ],
+      "preDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "Another test dialogue."
+        }
+      ],
+      "postDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "Post-encounter dialogue for Encounter 2."
+        }
+      ]
+    }
+  ]
 }

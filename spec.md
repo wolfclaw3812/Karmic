@@ -24,8 +24,8 @@ This specification defines the complete core game engine, combat resolution pipe
 - `data/talents.json` — Definitions of run-start Talents composed of registered `RunStartEffect` primitives.
 - `data/abilities.json` — Definitions of Active and Passive Abilities/Cards composed of registered `ImmediateEffect` and `LingeringEffect` primitives.
 - `data/pools/pool_realm<1-5>_<low|medium|high|exceptional>.csv` — Standalone reward pool tables per Realm and quality tier.
-- `data/pools/enemy_encounters_floor<1-7>.json` — Per-Floor enemy encounter pools; current placeholders contain an `_TODO` marker and an empty `entries` array and are not runtime-ready.
-- `data/pools/encounters_floor<1-7>.json` — Per-Floor non-combat encounter pools; current placeholders contain an `_TODO` marker and an empty `entries` array and are not runtime-ready.
+- `data/pools/enemy_encounters_floor<1-7>.json` — Per-Floor enemy encounter pools containing weighted enemy encounter entries (where `weight = 0` is permitted to disable selection); Floor 1 currently holds draft weight-0 placeholder entries while full pool contents and separate encounter definitions remain in progress.
+- `data/pools/encounters_floor<1-7>.json` — Per-Floor non-combat encounter pools containing weighted single-decision encounter entries (where `weight = 0` is permitted to disable selection); Floor 1 currently holds a draft weight-0 placeholder entry while full pool contents, encounter effects, and separate encounter definitions remain in progress.
 - `logs/warnings.log` — Parser and data-validation diagnostics for external game data.
 
 ### Core Engine Modules & Registries (Strategy / Registry Pattern)
@@ -85,6 +85,7 @@ All registries are populated strictly at **application initialization**:
   2. Skip the header row, empty/whitespace-only lines, and malformed/invalid lines.
   3. Enforce global uniqueness of `reward_id` across all valid rows in all `.csv` pool files; invalid rows are skipped before duplicate checking.
   4. When a reward quality (`Low`, `Medium`, `High`, `Exceptional`) is requested without a Realm, default to the player's current Realm.
+  5. Negative values are valid only where the field's meaning permits them (for example, elemental reward modifiers); otherwise the containing value or content entry is invalid.
 
 ### 3.3 Configuration Parsing Warning Log
 - Before parsing any external game data at startup, create or truncate `logs/warnings.log` so it contains only diagnostics from the current launch.
@@ -93,6 +94,25 @@ All registries are populated strictly at **application initialization**:
 - Log both recoverable warnings and parsing/validation errors. Invalid content disables only the affected content; errors must still be surfaced to the relevant loader/caller, and logging must not turn a failed content load into a success.
 - An invalid critical global configuration such as `variables.json` stops game startup and surfaces an error.
 - If the warning log cannot be created or written, surface that failure explicitly rather than silently continuing.
+- For non-finite numeric values, use a field's explicit maximum when defined; otherwise use `Integer.MAX_VALUE` (`2^31 - 1`). Replace the value with that maximum and log the correction.
+
+### 3.5 Initial Talent and Ability JSON Contracts
+- `talents.json` contains a `talents` array. Each initial Talent entry has a front-facing `name`, unique `id`, and `effects` array of registered effect IDs.
+- `abilities.json` contains an `abilities` array. Each initial Ability entry has a front-facing `name`, unique `id`, `cost`, `type` (`ACTIVE` or `PASSIVE`), `targetingRules`, and an `effects` array of registered effect IDs.
+- The initial loaders validate these required fields and effect references. Additional JSON fields are permitted so the contracts can expand without making existing files invalid.
+- Talent entries do not have a per-Talent cost in the initial contract; pre-run reroll costs are governed by the global variables.
+
+### 3.6 Enemy & Non-Combat Encounter Pool Contracts
+- Per-Floor enemy encounter pools (`data/pools/enemy_encounters_floor<1-7>.json`) and non-combat encounter pools (`data/pools/encounters_floor<1-7>.json`) select encounters by weighted encounter ID (`id`, `name`, `weight`). A non-negative `weight` is required; `weight = 0` is explicitly allowed for encounters that should never be rolled by normal weighted selection.
+- Both encounter types share the same dialogue structure for optional `preDialogue` and `postDialogue` arrays (defaulting to empty; defeat-vs-victory trigger behavior for combat remains TBD):
+  - `speakerID`: integer character/enemy template ID (`0` = player, `1..N` = enemy/character template ID, allowing off-screen characters to speak and keeping dialogue independent of `spawns` slot layout) or `null`/omitted for narrator. Portrait and default display name are resolved from `speakerID`.
+  - `speakerName` (optional): display name override (e.g., `"???"` or an off-screen voice); when omitted or empty, the engine falls back to the default name for `speakerID`.
+  - `text`: dialogue line text.
+- **Enemy encounters** include `spawns`: a list of enemy spawns, each specifying a `slot` and an `enemyID` (enemy template ID). Runtime combat `entityId` (used on `Participant` for turn tie-breaking and combat identity) is **not** authored in encounter JSON; it is assigned by the engine at combat start (see Section 4.4), distinct from `enemyID`.
+- **Non-combat encounters** replace `spawns` with a single `decision` (one decision per encounter):
+  - `prompt`: decision prompt text.
+  - `options`: array of choices, each with `id`, `label`, `effects` (registered effect IDs), and optional choice-specific `outcomeDialogue` (using the same dialogue entry contract as `preDialogue`/`postDialogue`).
+- Pool membership/weights and encounter definitions are conceptually separate so the same encounter can be reused across floors or bosses with different weights (the draft entries in `data/pools/enemy_encounters_floor1.json` and `data/pools/encounters_floor1.json` currently inline these fields while the final catalog split is finalized).
 
 ### 3.4 Core Entity Interfaces
 
@@ -145,10 +165,10 @@ export interface RealmSlotConfig {
 ### 4.1 Global Math, Precision & Trigger Loop Guard
 1. **Precision & Rounding:** Retain full floating-point precision across all intermediate calculation steps. Apply rounding only at final resolution. When a rule requires an integer but does not specify rounding, round down; a specific rule may explicitly specify `Math.ceil()` (such as Action Value `ticksNeeded`).
 2. **Terminology:** `Card` and `Ability` are synonymous. Abilities live in fixed player slots and are never drawn from a combat deck.
-3. **Nested Trigger Depth:** Recursive lingering effect chains terminate at `max_nested_trigger_depth` (`10` nested activations). Any lingering effect activation caused by another effect, including an effect applying itself, counts toward the nested depth. Whether the initial activation counts toward the limit is unresolved; stop and ask before implementing the depth counter.
+3. **Nested Trigger Depth:** Recursive lingering effect chains terminate at `max_nested_trigger_depth` (`10` activations). The initial activation counts as depth `1`; every lingering effect activation caused by another effect, including an effect applying itself, increments the depth.
 4. **Single-Activation & Self-Trigger Guard:** A discrete action is one participant action or one of the explicit turn-start/turn-end triggers. One ability activation includes all resulting events. Each separate lingering effect instance can activate at most once within that action and cannot trigger itself. If an activation is cancelled by this guard, it does not decrement remaining charges.
 5. **Rule Precedence:** Specific interaction rules override conflicting global trigger rules; non-conflicting specific and global rules apply together.
-6. **Non-Finite Numeric Values:** Replace a detected non-finite numeric value with the maximum applicable domain limit (`2^10`, `2^16`, or `INTEGER_LIMIT`) and record the correction in `logs/warnings.log`. The exact definition of `INTEGER_LIMIT`, domain mapping for other values, and handling of negative values remain unresolved; stop and ask before implementing those cases.
+6. **Non-Finite Numeric Values:** Replace a detected non-finite numeric value with its field's explicit maximum, or `Integer.MAX_VALUE` (`2^31 - 1`) when no field-specific maximum is defined, and record the correction in `logs/warnings.log`. Negative values are valid only where the field's meaning permits them; otherwise the containing value or content entry is invalid.
 
 ### 4.2 Meta-Progression & Pre-Run Initialization
 1. **Currencies:** Earning `1` Karma Point simultaneously grants `1` Destiny Point. Run outcomes configure Karma rewards; Destiny Points are derived one-to-one and are not configured independently. Karma Points are spent permanently on pre-run rerolls; Destiny Points are spent in the permanent upgrade tree.
@@ -200,7 +220,7 @@ export interface RealmSlotConfig {
    - High and Exceptional reward pool usage is intentionally unresolved; stop and ask before implementing it.
 4. **Spirit Roots, Cultivation & Breakthroughs:**
    - Spirit Roots clamp to `[0, 1024]` and immediately update subsequent Qi draws and reward weights.
-   - Cultivation thresholds are cumulative; Cultivation Points never reset upon Breakthrough. Beyond Realm 5, excess Cultivation converts to Karma using a cube-root ratio. The exact formula/application basis is unresolved; stop and ask before implementing that conversion.
+   - Cultivation thresholds are cumulative; Cultivation Points never reset upon Breakthrough. At run end (regardless of Realm), total cumulative Cultivation converts to Karma Points using `Math.floor(Math.cbrt(totalCultivation))` (and grants matching 1:1 Destiny Points).
    - When `cultivationPoints >= nextRealmThreshold` (outside active node resolution), the player may trigger one or multiple sequential Breakthroughs up to Realm 5:
      1. Increment `Realm += 1` (unlocking higher Realm reward pools).
      2. Update HP: `newMaxHP = oldMaxHP * 2`, then `currentHP = Math.min(newMaxHP, currentHP + Math.floor(newMaxHP * 0.5))`.
@@ -217,7 +237,12 @@ export interface RealmSlotConfig {
    - **Enemy AI (Baseline):** Enemies use the same Qi and Spirit Weighting rules as the player and randomly activate affordable, legal abilities until none remain usable, then end their turn. Ability priority and further AI behavior are deferred.
 
 ### 4.4 Combat Resolution, Turn Gauge & Qi System
-1. **Participants:** `1` player vs. `1..10` enemies (`max_enemies_per_combat = 10`).
+1. **Participants, Slots & Runtime Entity IDs:**
+   - `1` player vs. `1..10` enemies (`max_enemies_per_combat = 10`).
+   - `slot` (combat position) and `entityId` (unique runtime identity) are tracked separately.
+   - At combat start, the engine assigns `entityId = 0` to the player and assigns `entityId = 1, 2, 3, ...` to initial enemy spawns in ascending `slot` order (matching slot order for initial Ready-Actor Order tie-breaking).
+   - Any mid-combat summons, reinforcements, or allies receive the next unused monotonically increasing `entityId` (`nextEntityId++`) so IDs never collide when a vacated slot is reused or allies are present (`TARGET_ALLY` / `ALL_ALLIES`).
+   - Encounters may include optional `preDialogue` and `postDialogue` hooks around combat resolution.
 2. **Action Value / Time Gauge Turns:**
    - Each participant starts combat with `accumulatedSpeed = 0`.
    - `threshold = Math.max(...activeParticipants.map(p => p.speed))`.
@@ -287,19 +312,15 @@ export interface RealmSlotConfig {
 ---
 
 ## 6. Open Questions & `[TBD]` Placeholders
-**Implementation hold rule:** Every item below is intentionally open. When implementation reaches one, stop before choosing behavior or adding the affected implementation, alert the user, and wait for a decision. Do not invent defaults.
+**Implementation hold rule:** Items below are intentionally deferred. When implementation reaches one, stop before choosing behavior or adding the affected implementation, alert the user, and wait for a decision. Do not invent defaults.
 
 1. **Manual numeric tuning:** Leave `"TODO"` values in `variables.json` unchanged for the user to fill in manually. Pause before implementing behavior that depends on an unset value. we will discuss this further when it is time to implement, or if the user asks.
-2. **Enemy encounter pool contents and scaling:** Create empty per-Floor pool placeholders marked `TODO`; do not fill in contents or scaling rules. we will discuss this further when it is time to implement, or if the user asks.
-3. **Encounter pool contents:** Create empty per-Floor pool placeholders marked `TODO`; do not fill in selection weights, contents, rewards, or effects. we will discuss this further when it is time to implement, or if the user asks.
+2. **Enemy encounter pool contents and scaling:** The high-level contract is agreed (weighted encounter IDs with `weight = 0` permitted, `spawns` with `slot` + `enemyID`, optional `preDialogue`/`postDialogue` entries with `speakerID`, optional `speakerName`, and `text`, plus runtime combat `entityId` assignment separate from `slot`). Full pool contents, final catalog file split, defeat-vs-victory dialogue triggers, enemy definitions, and floor scaling rules remain deferred. we will discuss this further when it is time to implement, or if the user asks.
+3. **Encounter pool contents:** The high-level single-decision contract is agreed (weighted encounter IDs with `weight = 0` permitted, optional `preDialogue`/`postDialogue`, and a single `decision` with `prompt` and `options` containing `id`, `label`, `effects`, and optional `outcomeDialogue`). Full pool contents, selection weights, final catalog file split, and specific encounter rewards/effects remain deferred. we will discuss this further when it is time to implement, or if the user asks.
 4. **High and Exceptional rewards:** Their usage is undecided. we will discuss this further when it is time to implement, or if the user asks.
-5. **Backup reward pool:** Its source, contents, validation, and behavior if the backup itself has too few valid rewards are undecided. we will discuss this further when it is time to implement, or if the user asks.
-6. **Post-Realm-5 Cultivation:** The conversion uses a cube-root ratio, but whether it applies to cumulative or incremental excess Cultivation and how Karma is granted remains undecided. we will discuss this further when it is time to implement, or if the user asks.
+5. **Backup reward pool:** The runtime selector accepts an injectable backup reward pool; its external file source, contents, and validation remain undecided. we will discuss this further when it is time to implement, or if the user asks.
+6. **Cultivation-to-Karma conversion (Resolved):** Applied generally across all Realms at run end as `Math.floor(Math.cbrt(totalCultivation))` (cumulative total, rounded down, granting 1:1 Destiny Points).
 7. **Difficulty Modifier content:** The available modifiers and their exact difficulty and Karma-reward effects are undecided. we will discuss this further when it is time to implement, or if the user asks.
-8. **Talent and Ability schemas:** Required fields are not defined. At startup, invalid definitions/effect IDs are collected; any Talent or Ability referencing invalid content is skipped and logged.
-9. **Negative and numeric-limit handling:** Negative values remain undefined. `INTEGER_LIMIT` and the mapping of non-finite fields to their applicable maximum are also undefined; non-finite values otherwise clamp to the applicable maximum and are logged. we will discuss this further when it is time to implement, or if the user asks.
-10. **Trigger depth counting:** Cross-effect chains are subject to the depth limit, and a lingering effect applying itself counts as a nested activation. Whether the initial activation counts toward the limit is undecided. we will discuss this further when it is time to implement, or if the user asks.
-11. **All-zero-Speed readiness:** Initial gauges are `0`; when all Speeds are `0`, the threshold is also `0`, which may make every actor ready. Confirm the intended behavior before implementing this edge case.
-12. **Critical configuration failure:** Invalid `variables.json` stops startup and surfaces an error; invalid non-critical content disables only the affected content.
-13. **Run history persistence:** In-progress run details and the last 100 non-favorited completed runs must be stored; favorites are retained separately. The exact run-record schema can be chosen to fit the project.
-14. **Advanced enemy AI:** Each ability stores one or more targeting rules from the defined five-rule set. Ability priority and further enemy AI behavior are deferred. we will discuss this further when it is time to implement, or if the user asks.
+8. **All-zero-Speed readiness:** Initial gauges are `0`; when all Speeds are `0`, the threshold is also `0`, which may make every actor ready. Confirm the intended behavior before implementing this edge case.
+9. **Run history persistence:** In-progress run details and the last 100 non-favorited completed runs must be stored; favorites are retained separately. The exact run-record schema can be chosen to fit the project.
+10. **Advanced enemy AI:** Each ability stores one or more targeting rules from the defined five-rule set. Ability priority and further enemy AI behavior are deferred. we will discuss this further when it is time to implement, or if the user asks.
