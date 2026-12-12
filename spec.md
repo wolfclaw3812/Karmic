@@ -24,6 +24,7 @@ This specification defines the complete core game engine, combat resolution pipe
 - `data/talents.json` — Definitions of run-start Talents composed of registered `RunStartEffect` primitives.
 - `data/abilities.json` — Definitions of Active and Passive Abilities/Cards composed of registered `ImmediateEffect` and `LingeringEffect` primitives.
 - `data/pools/pool_realm<1-5>_<low|medium|high|exceptional>.csv` — Standalone reward pool tables per Realm and quality tier.
+- `logs/warnings.log` — Parser and data-validation diagnostics for external game data.
 
 ### Core Engine Modules & Registries (Strategy / Registry Pattern)
 All registries are populated strictly at **application initialization**:
@@ -76,7 +77,13 @@ All registries are populated strictly at **application initialization**:
   3. Enforce global uniqueness of `reward_id` across all `.csv` pool files.
   4. When a reward quality (`Low`, `Medium`, `High`, `Exceptional`) is requested without a Realm, default to the player's current Realm.
 
-### 3.3 Core Entity Interfaces
+### 3.3 Configuration Parsing Warning Log
+- Before parsing any external game data at startup, create or truncate `logs/warnings.log` so it contains only diagnostics from the current launch.
+- Record every issue detected while parsing or validating external data, including skipped malformed CSV lines and invalid JSON sections. Include the source file, line or section when available, and a concise diagnostic.
+- Log both recoverable warnings and fatal parsing/validation errors. Fatal errors must still be surfaced to the caller; logging must not turn a failed load into a success.
+- If the warning log cannot be created or written, surface that failure explicitly rather than silently continuing.
+
+### 3.4 Core Entity Interfaces
 
 ```typescript
 export type Element = 'metal' | 'wood' | 'water' | 'fire' | 'earth';
@@ -238,6 +245,7 @@ export interface RealmSlotConfig {
 - [ ] **Given** `max_spirit_root = 100`, **when** Spirit Roots are rolled pre-run, **then** values `0..50` are sampled at twice the frequency of values `51..100`, and locking `2` Talents multiplies `baseTalentRerollCost` by `4` (`2^2`).
 - [ ] **Given** a CSV reward pool where all rows compute `finalWeight <= 0` after applying negative element modifiers, **when** generating a 1-of-3 reward choice, **then** weights clamp at `0`, the uniform fallback pool activates, and no duplicate rewards or already-owned cards appear.
 - [ ] **Given** a player in Realm 1 with `100` max HP, `1` current HP, and sufficient Cultivation Points, **when** triggering a Breakthrough after completing a node, **then** Realm becomes `2`, `maxHP` becomes `200`, `currentHP` heals to `101`, slots update to `4` Active / `1` Passive, and cumulative Cultivation Points remain unspent.
+- [ ] **Given** external data contains parser or validation issues, **when** the game starts, **then** each issue is written to `logs/warnings.log` with its source and location where available; the log is cleared before parsing on the next startup, and fatal errors are still surfaced.
 
 ---
 

@@ -18,9 +18,10 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 - [ ] Implement loading and validation for game variables, talents, abilities, and reward-pool CSVs. Resolve CSV columns by header, ignore invalid rows as specified, and reject duplicate reward IDs across pools.
 - [ ] Provide one seeded random-number source for all run randomness, with a way to verify that the same seed and choices reproduce the same results.
 - [ ] Centralize modifier-zone math and final-step rounding. Initialize effect registries once at application startup.
+- [ ] Create or truncate `logs/warnings.log` before loading external data; record parser and validation diagnostics with source/location, and surface fatal errors and log-write failures.
 - [ ] Implement event dispatch with the nested-trigger limit, per-action activation tracking, self-trigger prevention, and charge preservation when activation is cancelled.
 
-**Exit:** Valid data loads into usable engine models; invalid data produces explicit errors; foundational deterministic and trigger behavior has focused tests.
+**Exit:** Valid data loads into usable engine models; invalid data produces explicit errors and diagnostics in the current-launch warning log; foundational deterministic and trigger behavior has focused tests.
 
 ## Phase 3 — Implement meta-progression and pre-run setup
 
@@ -60,6 +61,7 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 
 - [ ] Connect pre-run setup, map progression, node rewards, Breakthroughs, loadouts, and combat into one run lifecycle.
 - [ ] Cover every acceptance criterion in `spec.md`, including exact math, scheduling, turn ordering, reroll weighting/costs, reward fallback, and Breakthrough HP/slot updates.
+- [ ] Test that parser diagnostics are logged with source/location, fatal parsing errors remain visible, and the warning log is reset at startup.
 - [ ] Add integration tests for deterministic seeded runs and interactions across progression, rewards, combat, and registries.
 - [ ] Run the repository’s targeted formatter, linter, type-check, and test commands; address regressions introduced by the engine work.
 - [ ] Document configuration formats, resolved tuning values, registry extension points, and any remaining intentionally deferred scope.
