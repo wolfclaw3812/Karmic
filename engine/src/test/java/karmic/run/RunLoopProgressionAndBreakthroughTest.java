@@ -1,5 +1,8 @@
 package karmic.run;
 
+import karmic.data.DataLoadException;
+import karmic.data.VariablesConfig;
+import karmic.data.VariablesLoader;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
 import karmic.engine.EngineContracts.Element;
@@ -8,6 +11,7 @@ import karmic.engine.EngineContracts.Realm;
 import karmic.engine.EngineContracts.Reward;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.GameRandom;
+import karmic.engine.WarningLog;
 import karmic.map.FloorMapGenerator;
 import karmic.meta.CompletedRunRecord;
 import karmic.meta.InProgressRunRecord;
@@ -16,7 +20,10 @@ import karmic.meta.MetaProgressionState;
 import karmic.meta.RunOutcome;
 import karmic.meta.UpgradeTree;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -296,6 +303,78 @@ final class RunLoopProgressionAndBreakthroughTest {
         assertEquals(9, RealmProgression.cultivationToKarma(999));
         assertEquals(10, RealmProgression.cultivationToKarma(1000));
         assertEquals(100, RealmProgression.cultivationToKarma(1_000_000));
+    }
+
+    @Test
+    void loadsFourRealmBreakthroughThresholdsFromVariablesAndValidatesOrder(@TempDir Path tempDir) throws Exception {
+        WarningLog warningLog = new WarningLog(tempDir.resolve("warnings.log"));
+        VariablesLoader loader = new VariablesLoader(warningLog);
+
+        Path resolvedFile = tempDir.resolve("variables-resolved.json");
+        Files.writeString(resolvedFile, variablesJson("10", "30", "70", "150"));
+        VariablesConfig resolved = loader.load(resolvedFile);
+        assertEquals(List.of(10, 30, 70, 150), resolved.realmBreakthroughThresholds());
+
+        RunConfig runConfig = RunConfig.fromVariables(resolved);
+        assertEquals(10, runConfig.thresholdForRealm(2));
+        assertEquals(30, runConfig.thresholdForRealm(3));
+        assertEquals(70, runConfig.thresholdForRealm(4));
+        assertEquals(150, runConfig.thresholdForRealm(5));
+
+        Path todoFile = tempDir.resolve("variables-todo.json");
+        Files.writeString(todoFile, variablesJson("\"TODO\"", "\"TODO\"", "\"TODO\"", "\"TODO\""));
+        VariablesConfig withTodos = loader.load(todoFile);
+        assertTrue(withTodos.unresolvedKeys().containsAll(VariablesLoader.REALM_BREAKTHROUGH_THRESHOLD_KEYS));
+        assertThrows(IllegalStateException.class, withTodos::realmBreakthroughThresholds);
+
+        Path decreasingFile = tempDir.resolve("variables-decreasing.json");
+        Files.writeString(decreasingFile, variablesJson("50", "\"TODO\"", "40", "100"));
+        assertThrows(DataLoadException.class, () -> loader.load(decreasingFile));
+        assertTrue(Files.readString(warningLog.path())
+            .contains("realm_4_breakthrough_threshold must not be less than realm_2_breakthrough_threshold"));
+    }
+
+    private static String variablesJson(String r2, String r3, String r4, String r5) {
+        return """
+            {
+              "max_nested_trigger_depth": 10,
+              "max_enemies_per_combat": 10,
+              "max_qi_per_element": 1024,
+              "max_spirit_root": 1024,
+              "min_spirit_root": 0,
+              "max_status_stacks": 65535,
+              "total_floors": 7,
+              "min_columns_per_floor": 8,
+              "max_columns_per_floor": 8,
+              "min_nodes_per_column": 1,
+              "max_nodes_per_column": 4,
+              "min_node_connections": 1,
+              "max_node_connections": 3,
+              "node_category_weights": {
+                "combat": 20,
+                "bounty": 20,
+                "encounter": 20,
+                "recovery": 20
+              },
+              "base_talent_reroll_cost": 5,
+              "base_root_reroll_cost": 2,
+              "base_cultivation_points_per_node": 2,
+              "base_karma_points_per_node": 1,
+              "karma_points_on_victory": 5,
+              "karma_points_on_defeat": 0,
+              "realm_2_breakthrough_threshold": %s,
+              "realm_3_breakthrough_threshold": %s,
+              "realm_4_breakthrough_threshold": %s,
+              "realm_5_breakthrough_threshold": %s,
+              "realm_1_base_qi_drawn": "TODO",
+              "realm_2_base_qi_drawn": "TODO",
+              "realm_3_base_qi_drawn": "TODO",
+              "realm_4_base_qi_drawn": "TODO",
+              "realm_5_base_qi_drawn": "TODO",
+              "player_starting_max_hp": "TODO",
+              "player_starting_speed": "TODO"
+            }
+            """.formatted(r2, r3, r4, r5);
     }
 
     private static RunSession createSession(

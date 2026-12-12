@@ -1,5 +1,6 @@
 package karmic.run;
 
+import karmic.data.VariablesConfig;
 import karmic.engine.EngineContracts.NodeCategory;
 import karmic.map.FloorMapGenerator;
 
@@ -55,6 +56,20 @@ public record RunConfig(
         }
         nodeCategoryWeights = Map.copyOf(nodeCategoryWeights);
         realmBreakthroughThresholds = List.copyOf(realmBreakthroughThresholds);
+    }
+
+    public static RunConfig fromVariables(VariablesConfig variables) {
+        Objects.requireNonNull(variables, "variables must not be null");
+        return new RunConfig(
+            variables.requireInt("total_floors"),
+            variables.floorMapConfig(),
+            FloorMapGenerator.categoryWeightsFromVariables(variables),
+            variables.requireInt("base_cultivation_points_per_node"),
+            variables.requireInt("base_karma_points_per_node"),
+            variables.requireInt("karma_points_on_victory"),
+            variables.requireInt("karma_points_on_defeat"),
+            variables.realmBreakthroughThresholds()
+        );
     }
 
     public int thresholdForRealm(int targetRealm) {

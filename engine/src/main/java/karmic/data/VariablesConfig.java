@@ -3,6 +3,7 @@ package karmic.data;
 import com.fasterxml.jackson.databind.JsonNode;
 import karmic.map.FloorMapGenerator;
 
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -42,5 +43,31 @@ public record VariablesConfig(
             requireInt("min_node_connections"),
             requireInt("max_node_connections")
         );
+    }
+
+    public List<Integer> realmBreakthroughThresholds() {
+        return List.of(
+            requireInt("realm_2_breakthrough_threshold"),
+            requireInt("realm_3_breakthrough_threshold"),
+            requireInt("realm_4_breakthrough_threshold"),
+            requireInt("realm_5_breakthrough_threshold")
+        );
+    }
+
+    public List<Integer> baseQiDrawnByRealm() {
+        return List.of(
+            requireInt("realm_1_base_qi_drawn"),
+            requireInt("realm_2_base_qi_drawn"),
+            requireInt("realm_3_base_qi_drawn"),
+            requireInt("realm_4_base_qi_drawn"),
+            requireInt("realm_5_base_qi_drawn")
+        );
+    }
+
+    public int baseQiDrawnForRealm(int realmLevel) {
+        if (realmLevel < 1 || realmLevel > 5) {
+            throw new IllegalArgumentException("realmLevel must be in 1..5");
+        }
+        return requireInt("realm_" + realmLevel + "_base_qi_drawn");
     }
 }

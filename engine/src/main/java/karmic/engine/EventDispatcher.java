@@ -27,6 +27,21 @@ public final class EventDispatcher {
         handlersByEvent.computeIfAbsent(event, ignored -> new ArrayList<>()).add(handler);
     }
 
+    public synchronized boolean unregister(String event, String instanceId) {
+        if (event == null || instanceId == null) {
+            return false;
+        }
+        List<LingeringEffectHandler> handlers = handlersByEvent.get(event);
+        if (handlers == null) {
+            return false;
+        }
+        return handlers.removeIf(handler -> handler.instanceId().equals(instanceId));
+    }
+
+    public synchronized void clear() {
+        handlersByEvent.clear();
+    }
+
     public List<ActivationResult> dispatch(String event, Object payload, ActionActivationTracker action) {
         return dispatch(event, payload, action, null, 1);
     }

@@ -19,6 +19,19 @@ import java.util.Map;
 import java.util.Set;
 
 public final class VariablesLoader {
+    public static final List<String> REALM_BREAKTHROUGH_THRESHOLD_KEYS = List.of(
+        "realm_2_breakthrough_threshold",
+        "realm_3_breakthrough_threshold",
+        "realm_4_breakthrough_threshold",
+        "realm_5_breakthrough_threshold"
+    );
+    public static final List<String> BASE_QI_DRAWN_BY_REALM_KEYS = List.of(
+        "realm_1_base_qi_drawn",
+        "realm_2_base_qi_drawn",
+        "realm_3_base_qi_drawn",
+        "realm_4_base_qi_drawn",
+        "realm_5_base_qi_drawn"
+    );
     private static final List<String> INTEGER_KEYS = List.of(
         "max_nested_trigger_depth",
         "max_enemies_per_combat",
@@ -39,12 +52,17 @@ public final class VariablesLoader {
         "base_karma_points_per_node",
         "karma_points_on_victory",
         "karma_points_on_defeat",
+        "realm_2_breakthrough_threshold",
+        "realm_3_breakthrough_threshold",
+        "realm_4_breakthrough_threshold",
+        "realm_5_breakthrough_threshold",
+        "realm_1_base_qi_drawn",
+        "realm_2_base_qi_drawn",
+        "realm_3_base_qi_drawn",
+        "realm_4_base_qi_drawn",
+        "realm_5_base_qi_drawn",
         "player_starting_max_hp",
         "player_starting_speed"
-    );
-    private static final List<String> DEFERRED_SHAPE_KEYS = List.of(
-        "realm_breakthrough_thresholds",
-        "base_qi_drawn_by_realm"
     );
     private static final Set<String> UNRESOLVED_ALLOWED = Set.of(
         "min_spirit_root",
@@ -54,8 +72,15 @@ public final class VariablesLoader {
         "base_karma_points_per_node",
         "karma_points_on_victory",
         "karma_points_on_defeat",
-        "realm_breakthrough_thresholds",
-        "base_qi_drawn_by_realm",
+        "realm_2_breakthrough_threshold",
+        "realm_3_breakthrough_threshold",
+        "realm_4_breakthrough_threshold",
+        "realm_5_breakthrough_threshold",
+        "realm_1_base_qi_drawn",
+        "realm_2_base_qi_drawn",
+        "realm_3_base_qi_drawn",
+        "realm_4_base_qi_drawn",
+        "realm_5_base_qi_drawn",
         "player_starting_max_hp",
         "player_starting_speed"
     );
@@ -92,7 +117,6 @@ public final class VariablesLoader {
         }
 
         Map<String, Integer> values = new HashMap<>();
-        Map<String, JsonNode> deferredValues = new HashMap<>();
         Set<String> unresolved = new HashSet<>();
         List<String> errors = new ArrayList<>();
 
@@ -112,17 +136,6 @@ public final class VariablesLoader {
             }
         }
 
-        for (String key : DEFERRED_SHAPE_KEYS) {
-            JsonNode value = root.get(key);
-            if (value == null) {
-                errors.add(key + " is required");
-            } else if (value.isTextual() && "TODO".equals(value.textValue())) {
-                unresolved.add(key);
-            } else {
-                deferredValues.put(key, value.deepCopy());
-            }
-        }
-
         Map<String, Integer> weights = parseNodeCategoryWeights(source, root.get("node_category_weights"), errors);
         for (String error : errors) {
             warningLog.record(source.toString(), null, error);
@@ -131,7 +144,7 @@ public final class VariablesLoader {
             throw new DataLoadException("Invalid critical configuration: " + source);
         }
         validateRelationships(source, values, unresolved);
-        return new VariablesConfig(values, weights, deferredValues, unresolved);
+        return new VariablesConfig(values, weights, Map.of(), unresolved);
     }
 
     private Integer parseInteger(Path source, String key, JsonNode value, List<String> errors) throws IOException {
@@ -214,6 +227,18 @@ public final class VariablesLoader {
             && values.containsKey("max_spirit_root")
             && values.get("min_spirit_root") > values.get("max_spirit_root")) {
             errors.add("min_spirit_root must not exceed max_spirit_root");
+        }
+        Integer previousThreshold = null;
+        String previousThresholdKey = null;
+        for (String key : REALM_BREAKTHROUGH_THRESHOLD_KEYS) {
+            if (!unresolved.contains(key) && values.containsKey(key)) {
+                int currentThreshold = values.get(key);
+                if (previousThreshold != null && currentThreshold < previousThreshold) {
+                    errors.add(key + " must not be less than " + previousThresholdKey);
+                }
+                previousThreshold = currentThreshold;
+                previousThresholdKey = key;
+            }
         }
         if (values.containsKey("total_floors") && values.get("total_floors") != 7) {
             errors.add("total_floors must equal 7");

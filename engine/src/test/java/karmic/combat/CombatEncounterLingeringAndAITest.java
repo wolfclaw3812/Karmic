@@ -1,0 +1,436 @@
+package karmic.combat;
+
+import karmic.combat.CombatEffects.ActivationRestriction;
+import karmic.combat.CombatEffects.CombatLingeringEffect;
+import karmic.combat.CombatEvents.DamagePayload;
+import karmic.combat.CombatSnapshot.CombatOutcome;
+import karmic.combat.EnemyEncounterModels.CombatSide;
+import karmic.combat.EnemyEncounterModels.EnemyEncounterDefinition;
+import karmic.combat.EnemyEncounterModels.EnemySpawn;
+import karmic.combat.EnemyEncounterModels.EnemyTemplate;
+import karmic.combat.EnemyEncounterModels.PlayerCombatSetup;
+import karmic.data.ContentLoadResult;
+import karmic.engine.EffectRegistries;
+import karmic.engine.EngineContracts.Ability;
+import karmic.engine.EngineContracts.AbilityType;
+import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.LingeringEffectDefinition;
+import karmic.engine.EngineContracts.TargetingRule;
+import karmic.engine.GameRandom;
+import karmic.engine.WarningLog;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CombatEncounterLingeringAndAITest {
+
+    private static final CombatConfig DEFAULT_CONFIG = new CombatConfig(10, 10, 1024, 65535);
+
+    @Test
+    void encounterPoolLoaderParsesFloor1DraftAndExcludesZeroWeightFromSelection(@TempDir Path tempDir) throws IOException {
+        WarningLog warningLog = new WarningLog(tempDir.resolve("warnings.log"));
+        EnemyEncounterPoolLoader loader = new EnemyEncounterPoolLoader(warningLog);
+
+        ContentLoadResult<EnemyEncounterDefinition> result = loader.loadPool(
+            Path.of("data", "pools", "enemy_encounters_floor1.json")
+        );
+
+        assertTrue(result.invalidEntries().isEmpty());
+        assertEquals(2, result.validEntries().size());
+        assertEquals(0, result.validEntries().get(0).weight());
+        assertEquals(3, result.validEntries().get(0).preDialogue().size());
+        assertEquals(2, result.validEntries().get(0).postDialogue().size());
+
+        // All entries in Floor 1 draft currently have weight = 0, so weighted selection returns empty.
+        Optional<EnemyEncounterDefinition> selected = EnemyEncounterPoolLoader.selectWeighted(
+            result.validEntries(), new GameRandom(1L)
+        );
+        assertTrue(selected.isEmpty());
+
+        // With positive weights, selection is deterministic for a given seed and skips weight=0.
+        EnemyEncounterDefinition w0 = new EnemyEncounterDefinition(1, "Zero", 0, List.of(new EnemySpawn(1, 1)), List.of(), List.of());
+        EnemyEncounterDefinition w5 = new EnemyEncounterDefinition(2, "Five", 5, List.of(new EnemySpawn(1, 1)), List.of(), List.of());
+        EnemyEncounterDefinition w10 = new EnemyEncounterDefinition(3, "Ten", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of());
+        List<EnemyEncounterDefinition> pool = List.of(w0, w5, w10);
+
+        GameRandom rngA = new GameRandom(77L);
+        GameRandom rngB = new GameRandom(77L);
+        for (int i = 0; i < 20; i++) {
+            EnemyEncounterDefinition pickA = EnemyEncounterPoolLoader.selectWeighted(pool, rngA).orElseThrow();
+            EnemyEncounterDefinition pickB = EnemyEncounterPoolLoader.selectWeighted(pool, rngB).orElseThrow();
+            assertEquals(pickA.id(), pickB.id());
+            assertNotEquals(1, pickA.id(), "Weight-0 encounter must never be rolled");
+        }
+    }
+
+    @Test
+    void entityIdsAssignAscendingBySlotAndMonotonicallyIncreaseForSummonsAndAllies() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(EffectRegistries.Definitions.empty());
+
+        // Spawns intentionally listed out of slot order (slot 5 before slot 2).
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Slot Order", 10,
+            List.of(new EnemySpawn(5, 2), new EnemySpawn(2, 1)),
+            List.of(), List.of()
+        );
+        EnemyTemplate e1 = new EnemyTemplate(1, "Goblin", 20, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyTemplate e2 = new EnemyTemplate(2, "Orc", 30, 10.0, Map.of(), 0, List.of(), List.of());
+
+        PlayerCombatSetup player = new PlayerCombatSetup("Hero", 50, 50, 20.0, Map.of(), 0, List.of(), List.of());
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1L), player, encounter, Map.of(1, e1, 2, e2)
+        );
+
+        assertEquals(0, session.player().entityId());
+        assertEquals(0, session.player().slot());
+
+        // Ascending slot order: slot 2 gets entityId 1, slot 5 gets entityId 2.
+        assertEquals(2, session.participant(1).slot());
+        assertEquals("Goblin", session.participant(1).name());
+        assertEquals(5, session.participant(2).slot());
+        assertEquals("Orc", session.participant(2).name());
+
+        // Mid-combat summon on PLAYER_SIDE slot 2 gets monotonically increasing entityId 3.
+        CombatParticipant ally = session.summonParticipant(CombatSide.PLAYER_SIDE, 2, e1);
+        assertEquals(3, ally.entityId());
+        assertEquals(2, ally.slot());
+        assertEquals(CombatSide.PLAYER_SIDE, ally.side());
+
+        // Occupied living slot on ENEMY_SIDE (slot 2) is rejected until vacated.
+        assertThrows(IllegalStateException.class, () -> session.summonParticipant(CombatSide.ENEMY_SIDE, 2, e2));
+
+        // Once enemy 1 vacates slot 2, summoning into ENEMY_SIDE slot 2 succeeds with monotonically increasing entityId 4.
+        session.participant(1).setAlive(false);
+        CombatParticipant reinforcement = session.summonParticipant(CombatSide.ENEMY_SIDE, 2, e2);
+        assertEquals(4, reinforcement.entityId());
+        assertEquals(2, reinforcement.slot());
+    }
+
+    @Test
+    void selfTriggerGuardCancelsWithoutConsumingChargeAndCrossEffectChainStopsAtDepth10() {
+        // 1) Self-trigger test: lingering effect triggers on ON_DAMAGE_DEALT and deals effect damage.
+        AtomicInteger selfEffectHits = new AtomicInteger();
+        CombatLingeringEffect selfEcho = new CombatLingeringEffect() {
+            @Override
+            public String id() {
+                return "self_echo";
+            }
+
+            @Override
+            public String triggerEvent() {
+                return CombatEvents.ON_DAMAGE_DEALT;
+            }
+
+            @Override
+            public Integer initialCharges() {
+                return 3;
+            }
+
+            @Override
+            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                selfEffectHits.incrementAndGet();
+                context.dealEffectDamage(context.ownerEntityId(), 1, 1.0);
+            }
+        };
+
+        // 2) Cross-effect chain of 12 distinct lingering effects; must stop strictly at depth 10.
+        List<LingeringEffectDefinition> chainDefs = new ArrayList<>();
+        List<String> chainIds = new ArrayList<>();
+        List<Integer> triggeredDepths = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            final int step = i;
+            String id = "chain_" + i;
+            chainIds.add(id);
+            chainDefs.add(new CombatLingeringEffect() {
+                @Override
+                public String id() {
+                    return id;
+                }
+
+                @Override
+                public String triggerEvent() {
+                    return CombatEvents.ON_DAMAGE_DEALT;
+                }
+
+                @Override
+                public Integer initialCharges() {
+                    return 1;
+                }
+
+                @Override
+                public boolean testCondition(CombatEffects.CombatTriggerView view, Object payload) {
+                    // Only trigger for exact step depth so chain_1 -> chain_2 -> ... -> chain_12 fires in order.
+                    return payload instanceof DamagePayload dmg && dmg.amount() == step;
+                }
+
+                @Override
+                public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                    triggeredDepths.add(context.depth());
+                    context.dealEffectDamage(context.ownerEntityId(), 1, step + 1);
+                }
+            });
+        }
+
+        List<LingeringEffectDefinition> allLingering = new ArrayList<>();
+        allLingering.add(selfEcho);
+        allLingering.addAll(chainDefs);
+
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(
+            List.of(BuiltInCombatEffects.attack("atk_1", 1.0)),
+            allLingering,
+            List.of(),
+            List.of(),
+            List.of()
+        ));
+
+        // Test A: Self-trigger guard
+        Ability selfPassive = new Ability("p_self", "Self Echo", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("self_echo"));
+        Ability strike1 = new Ability("a_atk1", "Strike 1", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_1"));
+        EnemyTemplate dummy = new EnemyTemplate(1, "Dummy", 200, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(1, "Guard Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of());
+
+        CombatSession selfSession = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1L),
+            new PlayerCombatSetup("Hero", 100, 100, 100.0, Map.of(), 0, List.of(strike1), List.of(selfPassive)),
+            encounter, Map.of(1, dummy)
+        );
+        selfSession.startCombat();
+        selfSession.activatePlayerAbility("a_atk1", 1);
+
+        assertEquals(1, selfEffectHits.get(), "Self-trigger guard must prevent recursive self-activation");
+        assertEquals(2, selfSession.player().lingeringEffects().get(0).remainingCharges(),
+            "Cancelled self-trigger must not consume an extra charge (3 -> 2)");
+
+        // Test B: Depth-10 chain limit
+        Ability chainPassive = new Ability("p_chain", "Chain", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), chainIds);
+        CombatSession chainSession = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1L),
+            new PlayerCombatSetup("Hero", 100, 100, 100.0, Map.of(), 0, List.of(strike1), List.of(chainPassive)),
+            encounter, Map.of(1, dummy)
+        );
+        chainSession.startCombat();
+        chainSession.activatePlayerAbility("a_atk1", 1);
+
+        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), triggeredDepths,
+            "Cross-effect chain must terminate strictly at depth 10");
+        // chain_11 and chain_12 were cancelled by depth limit so they must still have their 1 charge intact!
+        assertEquals(2, chainSession.player().lingeringEffects().size());
+        assertTrue(chainSession.player().lingeringEffects().stream().allMatch(e -> e.remainingCharges() == 1));
+    }
+
+    @Test
+    void allFiveTargetingRulesAndRestrictionsAndMidCombatReorderingWorkCorrectly() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(
+            List.of(
+                BuiltInCombatEffects.defend("def_5", 5),
+                BuiltInCombatEffects.attack("atk_4", 4),
+                BuiltInCombatEffects.directHpChange("heal_6", 6)
+            ),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of()
+        ));
+
+        Ability selfDefend = new Ability("a_self", "Self Defend", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF), List.of("def_5"));
+        Ability singleEnemy = new Ability("a_enemy", "Single", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_4"));
+        Ability allEnemies = new Ability("a_all_enemies", "Sweep", AbilityType.ACTIVE, 0, Set.of(TargetingRule.ALL_ENEMIES), List.of("atk_4"));
+        Ability singleAlly = new Ability("a_ally", "Heal Ally", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ALLY), List.of("heal_6"));
+        Ability allAllies = new Ability("a_all_allies", "Shield All", AbilityType.ACTIVE, 0, Set.of(TargetingRule.ALL_ALLIES), List.of("def_5"));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100.0, Map.of(), 0,
+            List.of(selfDefend, singleEnemy, allEnemies, singleAlly, allAllies), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Mob", 30, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Targeting", 10, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1L), player, encounter, Map.of(1, enemy),
+            Map.of("a_self", ActivationRestriction.FIRST_ACTION_ONLY, "a_all_enemies", ActivationRestriction.ONCE_PER_TURN),
+            Map.of()
+        );
+        session.startCombat();
+        CombatParticipant ally = session.summonParticipant(CombatSide.PLAYER_SIDE, 2, enemy);
+        ally.setCurrentHp(10);
+
+        // FIRST_ACTION_ONLY succeeds as first action, fails if attempted later.
+        session.activatePlayerAbility("a_self", null);
+        assertEquals(5, session.player().block());
+        assertThrows(IllegalStateException.class, () -> session.activatePlayerAbility("a_self", null));
+
+        // TARGET_ENEMY rejects self/ally, accepts enemy 1.
+        assertThrows(IllegalArgumentException.class, () -> session.activatePlayerAbility("a_enemy", 0));
+        assertThrows(IllegalArgumentException.class, () -> session.activatePlayerAbility("a_enemy", ally.entityId()));
+        session.activatePlayerAbility("a_enemy", 1);
+        assertEquals(26, session.participant(1).currentHp());
+
+        // ALL_ENEMIES hits both enemies (and ONCE_PER_TURN blocks second use).
+        session.activatePlayerAbility("a_all_enemies", null);
+        assertEquals(22, session.participant(1).currentHp());
+        assertEquals(26, session.participant(2).currentHp());
+        assertThrows(IllegalStateException.class, () -> session.activatePlayerAbility("a_all_enemies", null));
+
+        // TARGET_ALLY rejects self and enemies, heals summoned ally.
+        assertThrows(IllegalArgumentException.class, () -> session.activatePlayerAbility("a_ally", 0));
+        session.activatePlayerAbility("a_ally", ally.entityId());
+        assertEquals(16, ally.currentHp());
+
+        // ALL_ALLIES grants block to both player and ally.
+        session.activatePlayerAbility("a_all_allies", null);
+        assertEquals(10, session.player().block());
+        assertEquals(5, ally.block());
+
+        // Mid-combat ability reordering.
+        session.reorderPlayerAbilities(AbilityType.ACTIVE, 0, 2);
+        assertEquals("a_self", session.player().activeAbilities().get(2).id());
+    }
+
+    @Test
+    void baselineEnemyAiExecutesAffordableAbilitiesDeterministicallyAndSupportsExplicitWinAndCleanup() {
+        CombatLingeringEffect explicitWinEffect = new CombatLingeringEffect() {
+            @Override
+            public String id() {
+                return "instant_win_on_turn_start";
+            }
+
+            @Override
+            public String triggerEvent() {
+                return CombatEvents.ON_TURN_START;
+            }
+
+            @Override
+            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                if (payload instanceof CombatEvents.TurnPayload turn && turn.actorEntityId() == context.ownerEntityId()) {
+                    context.triggerExplicitWinCondition("ascension");
+                }
+            }
+        };
+
+        CombatLingeringEffect persistentBuff = new CombatLingeringEffect() {
+            @Override
+            public String id() {
+                return "persistent_aura";
+            }
+
+            @Override
+            public String triggerEvent() {
+                return CombatEvents.ON_TURN_END;
+            }
+
+            @Override
+            public boolean persistAfterCombat() {
+                return true;
+            }
+
+            @Override
+            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {}
+        };
+
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(
+            List.of(BuiltInCombatEffects.attack("enemy_hit_3", 3.0)),
+            List.of(explicitWinEffect, persistentBuff),
+            List.of(),
+            List.of(),
+            List.of()
+        ));
+
+        Ability enemyHit = new Ability("e_hit", "Claw", AbilityType.ACTIVE, 1, Set.of(TargetingRule.TARGET_ENEMY), List.of("enemy_hit_3"));
+        EnemyTemplate enemy = new EnemyTemplate(
+            1, "Wolf", 40, 100.0, Map.of(Element.WOOD, 10), 2, List.of(enemyHit), List.of()
+        );
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Wolf Fight", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        Ability playerPassives = new Ability(
+            "p_win", "Ascend", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF),
+            List.of("instant_win_on_turn_start", "persistent_aura")
+        );
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 50.0, Map.of(), 0, List.of(), List.of(playerPassives)
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(42L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // Enemy has Speed 100 vs Player Speed 50 -> Enemy goes first, draws 2 Qi, casts Claw (cost 1) twice -> 6 damage!
+        assertEquals(CombatSnapshot.CombatPhase.ENEMY_TURN, session.phase());
+        session.runEnemyTurnsUntilPlayerTurnOrEnd();
+
+        // Enemy dealt 6 damage (50 -> 44), then on tick 2 enemy went again (44 -> 38), then player's turn started
+        // and explicitWinEffect immediately triggered VICTORY!
+        assertEquals(CombatOutcome.VICTORY, session.outcome());
+        assertEquals(38, session.player().currentHp());
+        assertTrue(session.toCombatResolution().victory());
+        assertEquals(38, session.toCombatResolution().resultingHp());
+
+        // Non-persistent lingering effect purged at combat end; persistent_aura retained.
+        assertEquals(1, session.player().lingeringEffects().size());
+        assertEquals("persistent_aura", session.player().lingeringEffects().get(0).effectId());
+
+        // Snapshot is immutable and reflects final combat state.
+        CombatSnapshot snap = session.snapshot();
+        assertEquals(CombatOutcome.VICTORY, snap.outcome());
+        assertEquals(CombatSnapshot.CombatPhase.ENDED, snap.phase());
+        assertFalse(session.presentationEvents().isEmpty());
+    }
+
+    @Test
+    void summonedPlayerSideAllyTakesTurnViaBaselineAiAndTargetsEnemies() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(
+            List.of(BuiltInCombatEffects.attack("ally_strike_10", 10.0)),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of()
+        ));
+
+        Ability allyStrike = new Ability(
+            "ally_hit", "Spirit Strike", AbilityType.ACTIVE, 1, Set.of(TargetingRule.TARGET_ENEMY), List.of("ally_strike_10")
+        );
+        EnemyTemplate allyTemplate = new EnemyTemplate(
+            10, "Spirit Fox", 30, 100.0, Map.of(Element.FIRE, 10), 1, List.of(allyStrike), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Bandit", 25, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Ally Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        PlayerCombatSetup player = new PlayerCombatSetup("Hero", 50, 50, 50.0, Map.of(), 0, List.of(), List.of());
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(21L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        CombatParticipant ally = session.summonParticipant(CombatSide.PLAYER_SIDE, 1, allyTemplate);
+        assertEquals(CombatSide.PLAYER_SIDE, ally.side());
+
+        // End player's turn -> faster ally (Speed 100) acts via baseline AI, draws 1 Qi, and deals 10 damage to enemy!
+        session.endPlayerTurn();
+        assertEquals(CombatSnapshot.CombatPhase.ENEMY_TURN, session.phase());
+        assertEquals(ally.entityId(), session.activeActorEntityId());
+        session.executeCurrentEnemyTurn();
+
+        assertEquals(15, session.participant(1).currentHp());
+        assertEquals(50, session.player().currentHp());
+    }
+}
