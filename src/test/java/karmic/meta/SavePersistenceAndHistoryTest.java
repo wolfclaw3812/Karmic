@@ -1,0 +1,166 @@
+package karmic.meta;
+
+import karmic.engine.EngineContracts.Element;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SavePersistenceAndHistoryTest {
+    @Test
+    void persistsMetaProgressionInProgressRunAndCompletedRunHistory(@TempDir Path tempDir) throws IOException {
+        UpgradeTree tree = new UpgradeTree(List.of(
+            new PermanentUpgradeNode("u1", "Upgrade 1", 10, List.of(), List.of()),
+            new PermanentUpgradeNode("u2", "Upgrade 2", 20, List.of("u1"), List.of())
+        ));
+        MetaProgressionState meta = new MetaProgressionState(tree);
+        meta.earnKarma(100);
+        meta.spendKarma(15);
+        meta.purchaseUpgrade("u1");
+        meta.purchaseUpgrade("u2");
+        meta.activateDifficultyModifier("mod_alpha");
+        meta.activateDifficultyModifier("mod_beta");
+
+        InProgressRunRecord inProgress = new InProgressRunRecord(
+            "run-active",
+            987654L,
+            3,
+            5,
+            "f3_c5_n2",
+            2,
+            145,
+            200,
+            50.0,
+            Map.of(
+                Element.METAL, 10,
+                Element.WOOD, 20,
+                Element.WATER, 30,
+                Element.FIRE, 40,
+                Element.EARTH, 50
+            ),
+            75,
+            12,
+            List.of("t1", "t2", "t3"),
+            List.of("u1", "u2"),
+            List.of("mod_alpha", "mod_beta"),
+            List.of("strike", "defend"),
+            List.of("iron_skin"),
+            List.of("Floor 1 Start", "Combat 1", "Bounty 2"),
+            Map.of("customFlag", true)
+        );
+
+        RunHistory history = new RunHistory();
+        history.recordCompletedRun(new CompletedRunRecord(
+            "fav-1",
+            111L,
+            List.of("strike"),
+            List.of("t1", "t2", "t3"),
+            80,
+            100,
+            List.of("Start", "Boss"),
+            RunOutcome.VICTORY,
+            1_000L,
+            true,
+            Map.of()
+        ));
+        history.recordCompletedRun(new CompletedRunRecord(
+            "recent-1",
+            222L,
+            List.of("defend"),
+            List.of("t1", "t4", "t5"),
+            0,
+            100,
+            List.of("Start", "Elite"),
+            RunOutcome.DEFEAT,
+            2_000L,
+            false,
+            Map.of()
+        ));
+
+        SaveDataStore store = new SaveDataStore();
+        Path saveFile = tempDir.resolve("saves").resolve("profile.json");
+        store.save(saveFile, SaveDataSnapshot.fromState(meta, inProgress, history));
+
+        SaveDataSnapshot loaded = store.load(saveFile).orElseThrow();
+        MetaProgressionState restoredMeta = loaded.toMetaProgressionState(tree);
+        RunHistory restoredHistory = loaded.toRunHistory();
+
+        assertEquals(85, restoredMeta.karmaPoints());
+        assertEquals(70, restoredMeta.destinyPoints());
+        assertEquals(Set.of("u1", "u2"), restoredMeta.ownedUpgradeIds());
+        assertTrue(restoredMeta.difficultyModifiersUnlocked());
+        assertEquals(Set.of("mod_alpha", "mod_beta"), restoredMeta.activeDifficultyModifierIds());
+        assertTrue(restoredMeta.isInRun());
+
+        assertNotNull(loaded.inProgressRun());
+        assertEquals(inProgress, loaded.inProgressRun());
+
+        assertEquals(1, restoredHistory.favoritedRuns().size());
+        assertEquals("fav-1", restoredHistory.favoritedRuns().getFirst().runId());
+        assertEquals(1, restoredHistory.recentNonFavoritedRuns().size());
+        assertEquals("recent-1", restoredHistory.recentNonFavoritedRuns().getFirst().runId());
+        assertEquals(List.of("Start", "Elite"), restoredHistory.recentNonFavoritedRuns().getFirst().nodesEntered());
+    }
+
+    @Test
+    void retainsOnlyMostRecent100NonFavoritedRunsWhileKeepingFavoritesSeparately() {
+        RunHistory history = new RunHistory();
+
+        for (int i = 1; i <= 5; i++) {
+            history.recordCompletedRun(runRecord("fav-" + i, i, true));
+        }
+        for (int i = 1; i <= 115; i++) {
+            history.recordCompletedRun(runRecord("run-" + i, 1000L + i, false));
+        }
+
+        assertEquals(100, history.recentNonFavoritedRuns().size());
+        assertEquals("run-16", history.recentNonFavoritedRuns().getFirst().runId());
+        assertEquals("run-115", history.recentNonFavoritedRuns().getLast().runId());
+        assertEquals(5, history.favoritedRuns().size());
+        assertTrue(history.findById("fav-1").isPresent());
+        assertFalse(history.findById("run-15").isPresent());
+
+        // Favoriting a recent run moves it out of the 100-run pool.
+        history.favoriteRun("run-16");
+        assertEquals(99, history.recentNonFavoritedRuns().size());
+        assertEquals(6, history.favoritedRuns().size());
+
+        // Adding 2 more non-favorited runs trims only non-favorited runs, leaving run-16 safe.
+        history.recordCompletedRun(runRecord("run-116", 2000L, false));
+        history.recordCompletedRun(runRecord("run-117", 2001L, false));
+        assertEquals(100, history.recentNonFavoritedRuns().size());
+        assertTrue(history.findById("run-16").orElseThrow().favorited());
+        assertFalse(history.findById("run-17").isPresent());
+
+        // Unfavoriting an older run re-inserts it chronologically and evicts oldest non-favorited.
+        history.unfavoriteRun("fav-1");
+        assertEquals(100, history.recentNonFavoritedRuns().size());
+        assertEquals(5, history.favoritedRuns().size());
+        assertFalse(history.findById("fav-1").isPresent());
+    }
+
+    private static CompletedRunRecord runRecord(String id, long timestamp, boolean favorited) {
+        return new CompletedRunRecord(
+            id,
+            timestamp,
+            List.of("ability_1"),
+            List.of("t1", "t2", "t3"),
+            50,
+            100,
+            List.of("Node A", "Node B"),
+            RunOutcome.VICTORY,
+            timestamp,
+            favorited,
+            Map.of()
+        );
+    }
+}
