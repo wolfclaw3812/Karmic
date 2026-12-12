@@ -1,0 +1,31 @@
+{
+  "max_nested_trigger_depth": 10,
+  "max_enemies_per_combat": 10,
+  "max_qi_per_element": 1024,
+  "max_spirit_root": 1024,
+  "min_spirit_root": "TODO",
+  "max_status_stacks": 65535,
+  "total_floors": 7,
+  "min_columns_per_floor": 8,
+  "max_columns_per_floor": 8,
+  "min_nodes_per_column": 1,
+  "max_nodes_per_column": 4,
+  "min_node_connections": 1,
+  "max_node_connections": 3,
+  "node_category_weights": {
+    "combat": 20,
+    "bounty": 20,
+    "encounter": 20,
+    "recovery": 20
+  },
+  "base_talent_reroll_cost": "TODO",
+  "base_root_reroll_cost": "TODO",
+  "base_cultivation_points_per_node": "TODO",
+  "base_karma_points_per_node": "TODO",
+  "karma_points_on_victory": "TODO",
+  "karma_points_on_defeat": "TODO",
+  "realm_breakthrough_thresholds": "TODO",
+  "base_qi_drawn_by_realm": "TODO",
+  "player_starting_max_hp": "TODO",
+  "player_starting_speed": "TODO"
+}

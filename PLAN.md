@@ -2,31 +2,40 @@
 
 This roadmap turns the requirements in [spec.md](./spec.md) into an incremental, testable core engine. It covers the specified engine and progression systems; UI, authored narrative content, and advanced enemy decision-making remain out of scope.
 
+**Pause-and-ask rule:** Items marked as intentionally unresolved in [spec.md](./spec.md) or [QUESTION.md](./QUESTION.md) are implementation gates. Before implementing one, stop, alert the user with the specific decision needed, and wait. Do not invent defaults or proceed with the affected behavior. Deferred items are marked: “we will discuss this further when it is time to implement, or if the user asks.”
+
 ## Phase 1 — Confirm implementation constraints and close required gaps
 
-- [ ] Inspect the repository and establish its language, project structure, test runner, and existing conventions before choosing implementation details.
-- [ ] Confirm the first delivery includes the full in-scope engine, rather than a smaller playable milestone.
-- [ ] Resolve the required `variables.json` values: starting HP and Speed, reroll costs, node and run rewards, Realm thresholds, and per-Realm Qi draws.
-- [ ] Define the map node-category distribution weights. Confirm how generated connections must preserve a valid route from the start to the ending node when adjacent columns have different sizes.
-- [ ] Specify the counting convention for the maximum nested trigger depth and any remaining data-validation behavior needed for malformed configuration.
+- [x] Inspect the repository and establish its language, project structure, test runner, and existing conventions before choosing implementation details.
+- [x] Deliver in small milestones rather than requiring the full engine in the first milestone.
+- [x] Leave unresolved `variables.json` values as `"TODO"` for the user to fill manually; do not change them or implement dependent behavior without checking first.
+- [x] Use the current equal node-category weights (`20` each) and eight intermediate columns; keep minimum/maximum column counts configurable.
+- [x] Implement a map layout where every node is reachable from the start and can reach the end; algorithmically adjust layouts that fail the required edge constraints.
+- [x] Confirm that unresolved nested-trigger depth counting remains an implementation gate; pause and ask before implementing it.
 
-**Exit:** Required game-balance inputs and ambiguous generation/trigger rules are documented; implementation and test conventions are known.
+**Repository baseline:** Initial inspection found no application language/runtime, source code, project manifest, or test runner. Java 25 was selected, and a minimal Gradle Java project now targets that toolchain. The local environment has JDK 21, so the Java 25 Gradle build requires a JDK 25 installation; the implementation and focused tests were compiled and run with JDK 21 for compatibility.
+
+**Exit:** Existing decisions are documented, unresolved decisions are explicitly gated, and implementation/test conventions are known.
 
 ## Phase 2 — Establish engine foundations and data contracts
 
 - [ ] Define typed contracts for participants, abilities, statuses, lingering effects, nodes, rewards, realms, and registry-backed effect definitions.
-- [ ] Implement loading and validation for game variables, talents, abilities, and reward-pool CSVs. Resolve CSV columns by header, ignore invalid rows as specified, and reject duplicate reward IDs across pools.
+- [ ] Implement loading and validation for game variables, talents, abilities, and reward-pool CSVs. Resolve CSV columns by header, log and skip invalid rows, check duplicate IDs only among valid rows, and disable only affected non-critical content on data errors; invalid critical `variables.json` stops startup with an error.
+- [ ] Validate Talent/Ability definitions and effect IDs at startup; collect invalid entries and skip/log any Talent or Ability that references invalid content.
 - [ ] Provide one seeded random-number source for all run randomness, with a way to verify that the same seed and choices reproduce the same results.
 - [ ] Centralize modifier-zone math and final-step rounding. Initialize effect registries once at application startup.
+- [ ] Replace non-finite numeric values with their applicable maximum and log the correction; pause at negative-value handling or an unresolved maximum/`INTEGER_LIMIT` mapping.
 - [ ] Create or truncate `logs/warnings.log` before loading external data; record parser and validation diagnostics with source/location, and surface fatal errors and log-write failures.
-- [ ] Implement event dispatch with the nested-trigger limit, per-action activation tracking, self-trigger prevention, and charge preservation when activation is cancelled.
+- [ ] Implement event dispatch, per-action activation tracking, self-trigger prevention, and charge preservation when activation is cancelled; pause and ask before defining/enforcing the unresolved nested-depth counter.
 
 **Exit:** Valid data loads into usable engine models; invalid data produces explicit errors and diagnostics in the current-launch warning log; foundational deterministic and trigger behavior has focused tests.
 
 ## Phase 3 — Implement meta-progression and pre-run setup
 
 - [ ] Model Karma and Destiny Points, including their paired earning rule, spending rules, permanent upgrades, prerequisite purchases, and full refunds outside a run.
-- [ ] Add persistent unlocks for optional Difficulty Modifiers after the upgrade tree is completed; support multiple active modifiers and their run/reward effects.
+- [ ] Persist permanent upgrade ownership, Karma, and Destiny in a flexible project-appropriate format.
+- [ ] Persist in-progress run details and the 100 most recent non-favorited completed runs; retain favorited runs outside that limit.
+- [ ] Add persistent unlock and activation state for optional Difficulty Modifiers; pause and ask before implementing their catalog or gameplay/reward effects.
 - [ ] Implement pre-run initialization in the specified order: base stats and Realm 1 slots, three active Talents, then active Permanent Upgrades.
 - [ ] Implement weighted Spirit Root rolls, lock-aware rerolls, clamping, and the specified cost formula.
 - [ ] Implement distinct Talent offers, lock-aware rerolls without replacement, sufficient-currency checks, and non-inflating base costs.
@@ -38,29 +47,36 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 - [ ] Generate seven seeded floor DAGs with a start, intermediate columns, and ending node; enforce forward-only connections, degree limits, and start-to-end reachability.
 - [ ] Assign visible node categories during map generation while deferring node contents until entry.
 - [ ] Implement node entry/resolution/claim states so management actions remain blocked until rewards are claimed.
-- [ ] Resolve Combat, Bounty, Encounter, and Recovery nodes; award configured node rewards and apply Difficulty Modifier behavior.
-- [ ] Select reward offerings using Spirit Root-weighted drop rates, the all-zero fallback, current-Realm defaults, and exclusions for duplicate or already-owned cards.
+- [x] Create empty per-Floor enemy and non-combat encounter pool placeholders marked `TODO`.
+- [ ] Pause before authoring pool contents, selection weights, scaling, rewards, or effects. we will discuss this further when it is time to implement, or if the user asks.
+- [ ] Resolve Combat, Bounty, Encounter, and Recovery nodes; award currency before reward choices, then require claim before node completion. Pause at any unresolved encounter content or Difficulty Modifier effect.
+- [ ] Select up to three valid rewards without replacement, excluding owned cards; pause and ask before implementing backup-pool behavior or High/Exceptional pool usage.
+- [ ] Pause and ask before populating per-Floor encounter pools, defining selection weights, or implementing encounter-specific rewards/effects. we will discuss this further when it is time to implement, or if the user asks.
 - [ ] Add cumulative Cultivation and sequential Breakthroughs, including Realm unlocks, Breakthrough effects, HP updates, and slot-capacity changes.
+- [ ] Pause and ask before implementing the cube-root conversion for excess Realm 5 Cultivation until its cumulative/incremental application and Karma rounding are confirmed.
 - [ ] Add fixed Active/Passive ability slots, matching-type overwrite behavior, discard of unaccepted offers, and free reordering.
 
 **Exit:** A seeded run can progress through nodes, claim valid rewards, and Breakthrough without violating action gating or progression rules.
 
 ## Phase 5 — Implement combat resolution
 
-- [ ] Build the Action Value scheduler: threshold calculation, direct time jumps, overflow turns, tie-breaking, zero-Speed handling, and immediate recalculation after Speed changes.
+- [ ] Build the Action Value scheduler: process ready actors before time jumps; order by accumulated gauge, Speed, player priority, and entity ID; preserve gauge and queue ready actors after Speed changes; handle zero-Speed actors per the spec.
+- [ ] Initialize every participant's accumulated gauge to `0`; pause before implementing all-zero-Speed scheduling until its threshold-zero non-progress case is resolved.
 - [ ] Implement Qi pools and caps, gain/draw events, batch-stable Spirit Weighting, uniform fallback when all weights are zero, and end-of-turn Qi discard rules.
 - [ ] Implement turn-start and turn-end sequences in their specified order, including status timing, Block halving, Qi draws, lingering effects, and early abort on defeat.
-- [ ] Add status stack limits and the specified potency/duration behaviors. Keep status damage distinct from Attack and Effect Damage for Block and event handling.
+- [ ] Add status stack limits and the specified potency/duration behaviors. Keep status damage distinct from Attack and Effect Damage; implement pre-Block `ON_DAMAGE_TAKEN_BLOCK` and post-Block `ON_DAMAGE_TAKEN` events.
 - [ ] Resolve Active and Passive abilities through registered effects; apply Attack/Defend modifier zones and final rounding, and implement Effect Damage and direct HP changes according to their separate rules.
 - [ ] Add lingering-effect stacking, conditions, expiration, charge/duration updates, combat cleanup, and trigger-chain safeguards.
 - [ ] Implement baseline enemy turns using legal affordable abilities and the defined random selection behavior; handle combat victory, defeat, revives, and explicit win conditions.
+- [ ] Implement the five defined ability targeting rules; pause before implementing ability priority or further enemy AI behavior. we will discuss this further when it is time to implement, or if the user asks.
+- [ ] Pause and ask before implementing difficulty-modifier content/effects, unresolved negative-value handling, or unspecified numeric limits.
 
 **Exit:** Combat outcomes, event order, resource changes, defeat conditions, and trigger behavior match the written rules and focused acceptance tests.
 
 ## Phase 6 — Integrate, validate, and document
 
 - [ ] Connect pre-run setup, map progression, node rewards, Breakthroughs, loadouts, and combat into one run lifecycle.
-- [ ] Cover every acceptance criterion in `spec.md`, including exact math, scheduling, turn ordering, reroll weighting/costs, reward fallback, and Breakthrough HP/slot updates.
+- [ ] Cover every acceptance criterion in `spec.md`, including exact math, scheduling, turn ordering, persistence/history, reroll weighting/costs, backup rewards when defined, warning logging, and Breakthrough HP/slot updates.
 - [ ] Test that parser diagnostics are logged with source/location, fatal parsing errors remain visible, and the warning log is reset at startup.
 - [ ] Add integration tests for deterministic seeded runs and interactions across progression, rewards, combat, and registries.
 - [ ] Run the repository’s targeted formatter, linter, type-check, and test commands; address regressions introduced by the engine work.
@@ -71,6 +87,6 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 ## Key dependencies and risks
 
 - [ ] Confirm the repository’s actual language and runtime before Phases 2–5; the TypeScript examples in the spec do not establish the project stack.
-- [ ] Settle the required tuning constants and node-category weights before final gameplay acceptance.
+- [ ] Do not replace unresolved tuning placeholders or other user-input gates with guessed defaults; stop and ask when implementation reaches them.
 - [ ] Route **all** random choices—including map generation, rolls, rewards, and enemy ability selection—through the same seeded RNG to ensure reproducibility.
 - [ ] Implement trigger dispatch and the Action Value scheduler as explicit state transitions; test ordering and cancellation, not only final outcomes.

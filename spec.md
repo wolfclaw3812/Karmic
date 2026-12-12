@@ -24,6 +24,8 @@ This specification defines the complete core game engine, combat resolution pipe
 - `data/talents.json` — Definitions of run-start Talents composed of registered `RunStartEffect` primitives.
 - `data/abilities.json` — Definitions of Active and Passive Abilities/Cards composed of registered `ImmediateEffect` and `LingeringEffect` primitives.
 - `data/pools/pool_realm<1-5>_<low|medium|high|exceptional>.csv` — Standalone reward pool tables per Realm and quality tier.
+- `data/pools/enemy_encounters_floor<1-7>.json` — Per-Floor enemy encounter pools; current placeholders contain an `_TODO` marker and an empty `entries` array and are not runtime-ready.
+- `data/pools/encounters_floor<1-7>.json` — Per-Floor non-combat encounter pools; current placeholders contain an `_TODO` marker and an empty `entries` array and are not runtime-ready.
 - `logs/warnings.log` — Parser and data-validation diagnostics for external game data.
 
 ### Core Engine Modules & Registries (Strategy / Registry Pattern)
@@ -51,11 +53,18 @@ All registries are populated strictly at **application initialization**:
   "min_spirit_root": "TODO",
   "max_status_stacks": 65535,
   "total_floors": 7,
+  "min_columns_per_floor": 8,
   "max_columns_per_floor": 8,
   "min_nodes_per_column": 1,
   "max_nodes_per_column": 4,
   "min_node_connections": 1,
   "max_node_connections": 3,
+  "node_category_weights": {
+    "combat": 20,
+    "bounty": 20,
+    "encounter": 20,
+    "recovery": 20
+  },
   "base_talent_reroll_cost": "TODO",
   "base_root_reroll_cost": "TODO",
   "base_cultivation_points_per_node": "TODO",
@@ -74,19 +83,27 @@ All registries are populated strictly at **application initialization**:
 - **Validation & Parsing:**
   1. Resolve columns strictly by header name (never positional index).
   2. Skip the header row, empty/whitespace-only lines, and malformed/invalid lines.
-  3. Enforce global uniqueness of `reward_id` across all `.csv` pool files.
+  3. Enforce global uniqueness of `reward_id` across all valid rows in all `.csv` pool files; invalid rows are skipped before duplicate checking.
   4. When a reward quality (`Low`, `Medium`, `High`, `Exceptional`) is requested without a Realm, default to the player's current Realm.
 
 ### 3.3 Configuration Parsing Warning Log
 - Before parsing any external game data at startup, create or truncate `logs/warnings.log` so it contains only diagnostics from the current launch.
 - Record every issue detected while parsing or validating external data, including skipped malformed CSV lines and invalid JSON sections. Include the source file, line or section when available, and a concise diagnostic.
-- Log both recoverable warnings and fatal parsing/validation errors. Fatal errors must still be surfaced to the caller; logging must not turn a failed load into a success.
+- At startup, validate Talent and Ability definitions and their effect IDs. Keep invalid definitions/effect references in an invalid-content list; skip any Talent or Ability that references an invalid entry and write the issue to the warning log.
+- Log both recoverable warnings and parsing/validation errors. Invalid content disables only the affected content; errors must still be surfaced to the relevant loader/caller, and logging must not turn a failed content load into a success.
+- An invalid critical global configuration such as `variables.json` stops game startup and surfaces an error.
 - If the warning log cannot be created or written, surface that failure explicitly rather than silently continuing.
 
 ### 3.4 Core Entity Interfaces
 
 ```typescript
 export type Element = 'metal' | 'wood' | 'water' | 'fire' | 'earth';
+export type TargetingRule =
+  | 'SELF'
+  | 'TARGET_ENEMY'
+  | 'TARGET_ALLY'
+  | 'ALL_ENEMIES'
+  | 'ALL_ALLIES';
 
 export type LifecycleEvent =
   | 'ON_COMBAT_START'
@@ -97,6 +114,7 @@ export type LifecycleEvent =
   | 'ON_BEFORE_DEFEND_CALC'
   | 'ON_DAMAGE_DEALT'
   | 'ON_DAMAGE_TAKEN'
+  | 'ON_DAMAGE_TAKEN_BLOCK'
   | 'ON_BLOCK_GAINED'
   | 'ON_STATUS_APPLIED'
   | 'ON_QI_GAINED'
@@ -125,20 +143,22 @@ export interface RealmSlotConfig {
 ## 4. Functional Requirements & Edge Cases
 
 ### 4.1 Global Math, Precision & Trigger Loop Guard
-1. **Precision & Rounding:** Retain full floating-point precision across all intermediate calculation steps. Apply `Math.floor()` **only once** at the final resolution step (e.g., final damage dealt, final Block gained, final healing applied), unless a specific rule explicitly specifies `Math.ceil()` (such as Action Value `ticksNeeded`).
+1. **Precision & Rounding:** Retain full floating-point precision across all intermediate calculation steps. Apply rounding only at final resolution. When a rule requires an integer but does not specify rounding, round down; a specific rule may explicitly specify `Math.ceil()` (such as Action Value `ticksNeeded`).
 2. **Terminology:** `Card` and `Ability` are synonymous. Abilities live in fixed player slots and are never drawn from a combat deck.
-3. **Nested Trigger Depth:** Recursive lingering effect chains terminate at `max_nested_trigger_depth` (`10` nested activations).
-4. **Single-Activation & Self-Trigger Guard:** Within a single discrete action, a lingering effect instance can activate at most once and cannot trigger itself. If a self-trigger would occur, the second activation silently cancels without decrementing remaining charges.
+3. **Nested Trigger Depth:** Recursive lingering effect chains terminate at `max_nested_trigger_depth` (`10` nested activations). Any lingering effect activation caused by another effect, including an effect applying itself, counts toward the nested depth. Whether the initial activation counts toward the limit is unresolved; stop and ask before implementing the depth counter.
+4. **Single-Activation & Self-Trigger Guard:** A discrete action is one participant action or one of the explicit turn-start/turn-end triggers. One ability activation includes all resulting events. Each separate lingering effect instance can activate at most once within that action and cannot trigger itself. If an activation is cancelled by this guard, it does not decrement remaining charges.
 5. **Rule Precedence:** Specific interaction rules override conflicting global trigger rules; non-conflicting specific and global rules apply together.
+6. **Non-Finite Numeric Values:** Replace a detected non-finite numeric value with the maximum applicable domain limit (`2^10`, `2^16`, or `INTEGER_LIMIT`) and record the correction in `logs/warnings.log`. The exact definition of `INTEGER_LIMIT`, domain mapping for other values, and handling of negative values remain unresolved; stop and ask before implementing those cases.
 
 ### 4.2 Meta-Progression & Pre-Run Initialization
-1. **Currencies:** Earning `1` Karma Point simultaneously grants `1` Destiny Point. Karma Points are spent permanently on pre-run rerolls; Destiny Points are spent in the permanent upgrade tree.
+1. **Currencies:** Earning `1` Karma Point simultaneously grants `1` Destiny Point. Run outcomes configure Karma rewards; Destiny Points are derived one-to-one and are not configured independently. Karma Points are spent permanently on pre-run rerolls; Destiny Points are spent in the permanent upgrade tree.
 2. **Upgrade Tree & Full Refund:**
    - Single-rank nodes in a prerequisite tree; already-purchased nodes cannot be repurchased.
    - Outside a run, the player can perform a free, penalty-free full refund restoring 100% of spent Destiny Points.
 3. **Difficulty Modifiers:**
-   - Unlocking all nodes in the Destiny Point tree permanently unlocks optional `0`-cost Difficulty Modifiers (which remain unlocked even if the upgrade tree is later refunded).
+   - Unlocking all nodes in the Destiny Point tree permanently unlocks optional `0`-cost Difficulty Modifiers (which remain unlocked even if the upgrade tree is later refunded). If the tree has no nodes, modifiers unlock immediately.
    - Multiple modifiers can be active simultaneously, increasing run difficulty and Karma Point rewards.
+   - The modifier catalog and exact modifier effects are intentionally unresolved; stop and ask before implementing modifier content or effect values.
 4. **Pre-Run Initialization Order (Before Floor 1, Node 1):**
    1. Initialize base player stats and Realm 1 defaults (`2` Active slots, `0` Passive slots).
    2. Execute the 3 active **Talents** via `RunStartEffectRegistry`.
@@ -150,87 +170,98 @@ export interface RealmSlotConfig {
    - Cost: `rootRerollCost = Math.floor(baseRootRerollCost * (1 + 0.5 * lockedRootCount))`.
 6. **Talent Rolling & Locking:**
    - Roll 3 mutually distinct talents (sampled without replacement) from `talents.json`.
+   - The talent content pool is assumed to always contain at least 3 distinct valid talents.
    - Player may lock `0..2` talents before rerolling (reroll disabled if all 3 are locked). Unlocked slots are re-sampled without duplicating locked or newly rolled talents.
    - Cost: `talentRerollCost = baseTalentRerollCost * (2 ** lockedTalentCount)`.
    - Rerolls are blocked if the player lacks sufficient Karma Points; reroll base costs do not inflate with repeated rerolls.
+7. **Persistent Data:** Persist permanent upgrade ownership, Karma Points, and Destiny Points using a flexible save-data format appropriate to the project. Persist in-progress run details. Retain the 100 most recent non-favorited completed runs, including at minimum the game seed, abilities, talents, final/current and maximum health, and names of nodes entered. Favorited runs retain their data and do not count toward the 100-run limit.
 
 ### 4.3 Out-of-Combat Map, Nodes, Realms & Ability Slots
 1. **Deterministic Seeded DAG Map:**
    - All RNG calls use a single `Game Seed`.
-   - A run spans **7 sequential Floors** (`1..7`). Each Floor is a left-to-right DAG with `1` starting node (connected to all column-1 nodes), up to `8` intermediate columns (each containing `1..4` nodes), and `1` ending node (connected from all nodes in the final intermediate column).
+   - A run spans **7 sequential Floors** (`1..7`). Each Floor is a left-to-right DAG with `1` starting node (connected to all column-1 nodes), exactly `8` intermediate columns for now (minimum and maximum are configurable in `variables.json`), each containing `1..4` nodes, and `1` ending node (connected from all nodes in the final intermediate column).
    - Each intermediate node connects forward to `1..3` nodes in the next column; backward and same-column edges are forbidden.
+   - Every node must be reachable from the starting node and must be able to reach the ending node. Every non-start node has at least one incoming edge, and every non-end node has at least one outgoing edge. The generator must produce a valid layout; if a generated layout cannot satisfy these rules, adjust the layout algorithmically.
    - Node categories (`Combat`, `Bounty`, `Encounter`, `Recovery`) are visible on map generation; exact node contents are generated with the Floor and revealed upon node entry.
+   - Initial category weights are `20` for each category, configured in `variables.json`.
 2. **Node Resolution & Action Gating:**
-   - Every completed node awards Cultivation Points and Karma Points (configured in `variables.json`).
+   - Every completed node awards Cultivation Points and Karma Points (configured in `variables.json`); the matching Destiny Points are granted automatically.
+   - Reward resolution order is automatic currency awards, reward choices, player claim, then node completion.
    - Free management actions (e.g., triggering a Breakthrough) are **blocked** while resolving a node or between receiving and claiming rewards; they unlock only after the current node is fully resolved and claimed.
-   - **Combat:** Mandatory victory against Floor-scaled enemies; grants a 1-of-3 choice from the current Realm's `Medium` reward pool.
-   - **Bounty:** Grants a 1-of-3 choice from the current Realm's `Low` reward pool.
-   - **Encounter:** Resolves a Floor-eligible event; all non-lethal outcomes complete the node.
+   - **Combat:** Mandatory victory against an encounter selected from that Floor's enemy encounter pool; grants up to 3 choices from the current Realm's `Medium` reward pool.
+   - **Bounty:** Grants up to 3 choices from the current Realm's `Low` reward pool.
+   - For both reward types, the number offered is `min(valid eligible rewards, 3)`, sampled without replacement. If no valid rewards are available, use a backup pool containing only always-valid rewards. If all eligible rewards have zero final weight, use the backup pool. The backup pool's contents and data contract are intentionally unresolved; stop and ask before implementing it.
+   - **Encounter:** Resolves an event selected from that Floor's encounter pool; all non-lethal outcomes complete the node. Encounter pools, selection weights, contents, rewards, and effects are intentionally unresolved; stop and ask before implementing them.
    - **Recovery:** Heals `currentHP = Math.min(maxHP, currentHP + Math.floor(maxHP * 0.5))` (subject to Difficulty Modifiers).
 3. **Reward Pool Selection Math:**
    - `finalWeight = Math.max(0, base_drop_rate + sum(element_mod * SpiritRoot_element))`.
-   - **Zero-Weight Fallback:** If every eligible reward in the pool has `finalWeight === 0`, assign equal positive `baseWeight` with zero modifiers to all eligible rewards.
-   - Duplicates cannot appear in the same 1-of-3 offering, and cards already owned by the player are excluded from offerings.
+   - **Zero-Weight Fallback:** If every eligible reward in the pool has `finalWeight === 0`, use the always-valid backup reward pool.
+   - Duplicates cannot appear in the same offering, and cards already owned by the player are excluded from offerings.
+   - High and Exceptional reward pool usage is intentionally unresolved; stop and ask before implementing it.
 4. **Spirit Roots, Cultivation & Breakthroughs:**
    - Spirit Roots clamp to `[0, 1024]` and immediately update subsequent Qi draws and reward weights.
-   - Cumulative Cultivation Points never reset upon Breakthrough.
+   - Cultivation thresholds are cumulative; Cultivation Points never reset upon Breakthrough. Beyond Realm 5, excess Cultivation converts to Karma using a cube-root ratio. The exact formula/application basis is unresolved; stop and ask before implementing that conversion.
    - When `cultivationPoints >= nextRealmThreshold` (outside active node resolution), the player may trigger one or multiple sequential Breakthroughs up to Realm 5:
      1. Increment `Realm += 1` (unlocking higher Realm reward pools).
-     2. Trigger any active Breakthrough effects on the player.
-     3. Update HP: `newMaxHP = oldMaxHP * 2`, then `currentHP = Math.min(newMaxHP, currentHP + Math.floor(newMaxHP * 0.5))`.
-     4. Update slot capacities per `RealmSlotConfig` (`[2/0, 4/1, 6/2, 8/3, 8/4]`).
+     2. Update HP: `newMaxHP = oldMaxHP * 2`, then `currentHP = Math.min(newMaxHP, currentHP + Math.floor(newMaxHP * 0.5))`.
+     3. Update slot capacities per `RealmSlotConfig` (`[2/0, 4/1, 6/2, 8/3, 8/4]`).
+     4. After the Breakthrough state changes are complete, trigger any active Breakthrough effects on the player.
 5. **Ability Slot Management:**
-   - Offered abilities not slotted are permanently discarded.
+   - The player may decline an ability offer; declined or otherwise unaccepted abilities are permanently discarded.
    - When accepting a new ability, the player may overwrite any existing ability of the matching type (Active or Passive), even if empty slots exist.
    - Players cannot voluntarily unequip or delete slotted abilities, but may freely reorder equipped abilities at any time (including mid-combat).
+   - Each ability stores one or more targeting rules from `SELF`, `TARGET_ENEMY`, `TARGET_ALLY`, `ALL_ENEMIES`, and `ALL_ALLIES`. No other targeting rules exist. Enemy ability priority remains deferred.
 6. **Run Win/Loss & Baseline Enemy AI:**
    - **Victory:** Complete the ending node of Floor 7.
-   - **Defeat:** `currentHP <= 0` without a revive effect, voluntary abandonment, or an Encounter instant-defeat (sets `currentHP = 0` bypassing revives). Both Victory and Defeat award their configured Karma/Destiny Points.
-   - **Enemy AI (Baseline):** Enemies use the same Qi and Spirit Weighting rules as the player and randomly activate affordable, legal abilities until none remain usable, then end their turn.
+   - **Defeat:** `currentHP <= 0` without a revive effect, voluntary abandonment, or an Encounter instant-defeat (sets `currentHP = 0` bypassing revives). Both Victory and Defeat award their configured Karma Points and the corresponding one-to-one Destiny Points.
+   - **Enemy AI (Baseline):** Enemies use the same Qi and Spirit Weighting rules as the player and randomly activate affordable, legal abilities until none remain usable, then end their turn. Ability priority and further AI behavior are deferred.
 
 ### 4.4 Combat Resolution, Turn Gauge & Qi System
 1. **Participants:** `1` player vs. `1..10` enemies (`max_enemies_per_combat = 10`).
 2. **Action Value / Time Gauge Turns:**
+   - Each participant starts combat with `accumulatedSpeed = 0`.
    - `threshold = Math.max(...activeParticipants.map(p => p.speed))`.
-   - **Zero-Speed Rule:** Participants with `speed <= 0` gain `0` gauge and cannot act unless already at `accumulatedSpeed >= threshold`. If **all** active participants have `speed <= 0`, the player immediately loses combat.
+   - **Ready actors:** Process any actor with `accumulatedSpeed >= threshold` before advancing time. If Speed changes put an actor at or above the recalculated threshold, queue that actor to act next. A zero or negative `ticksNeeded` means the actor is ready; do not advance time by a non-positive amount.
+   - **Zero-Speed Rule:** Participants with `speed <= 0` gain `0` gauge and cannot act unless already at `accumulatedSpeed >= threshold`. If all active participants have `speed <= 0`, any already-ready participant may act; if no participant is ready, the player immediately loses combat. With all initial gauges at `0`, the `threshold = 0` case may make every participant ready; this edge case requires clarification before implementation.
    - **Direct Time-Jump Advancement:**
      1. For each participant with `speed > 0`, compute `ticksNeeded = Math.ceil((threshold - accumulatedSpeed) / speed)` (`Math.ceil` overrides global floor rounding).
-     2. `minTicks = Math.min(...ticksNeeded)`.
+     2. After handling ready actors, `minTicks = Math.min(...ticksNeeded)` over participants with positive Speed.
      3. For every participant, `accumulatedSpeed += minTicks * Math.max(0, speed)`.
      4. Actors with `accumulatedSpeed >= threshold` take turns, subtracting `threshold` from `accumulatedSpeed` upon acting (allowing consecutive turns if overflow remains `>= threshold`).
-   - **Tie-Breaking Order:** (1) Highest current `speed` -> (2) Player character -> (3) Lowest numeric entity ID.
-   - **Mid-Combat Speed Changes:** Immediately recalculate `threshold` and `ticksNeeded` while preserving existing `accumulatedSpeed`.
+   - **Ready-Actor Order:** (1) Highest `accumulatedSpeed` -> (2) Highest current `speed` -> (3) Player character -> (4) Lowest numeric entity ID.
+   - **Mid-Combat Speed Changes:** Immediately recalculate `threshold` and `ticksNeeded` while preserving existing `accumulatedSpeed`. The scheduler alone advances the gauge; turn-end processing returns control to it.
 3. **Turn Start Sequence (Strict Order):**
    1. Trigger positive Status Effects (chronological order of application).
    2. Trigger negative Status Effects, e.g., Poison (chronological order of application).
    3. Halve current Block: `block = Math.floor(block * 0.5)` (unless modified by an active effect).
    4. Draw Qi based on Spirit Weighting.
    5. Trigger `ON_TURN_START` Lingering Effects.
-   - Update durations/charges immediately after each effect resolves. If the participant is defeated mid-sequence, abort remaining steps immediately.
+   - Update lingering-effect durations/charges immediately after each effect resolves. Status durations decrease after their trigger. If the participant is defeated mid-sequence, abort remaining steps immediately.
 4. **Turn End Sequence (Strict Order):**
    1. Discard unspent Qi (except elements preserved by active lingering effects).
    2. Decay turn-end Status Effect stacks (e.g., Vulnerable `-1` stack).
    3. Trigger `ON_TURN_END` Lingering Effects and update their turn durations.
-   4. Advance the Action Value turn gauge to the next actor.
+   4. Return control to the Action Value scheduler, which advances the gauge as needed to select the next actor.
 5. **Abilities & Immediate Effects:**
    - **Active Abilities:** Manually activated during owner's turn by paying Qi cost; repeatable in the same turn unless restricted (e.g., once per turn, once per combat, first action only).
    - **Passive Abilities:** Auto-activate at `ON_COMBAT_START` for `0` cost.
    - **Attack:** Defaults to enemy target; deals modified damage absorbed by Block before HP.
    - **Defend:** Defaults to self target; grants modified Block. Block absorbs `Attack` and `Effect Damage`, but does **not** absorb Status Effect damage or direct HP-change effects.
-   - **Status Effects:** Capped at `65535` (`2^16 - 1`) stacks. Supports potency-scaling (e.g., `Poison`: `1` HP damage per stack at turn start), duration-scaling (e.g., `Vulnerable`: `+40%` incoming Attack damage regardless of stack count, `-1` stack at turn end), or both. Status damage triggers `ON_DAMAGE_TAKEN` only (not `ON_DAMAGE_DEALT`).
+   - **Status Effects:** Each status is explicitly marked positive or negative and is capped at `65535` (`2^16 - 1`) stacks. Supports potency-scaling (e.g., `Poison`: `1` HP damage per stack at turn start), duration-scaling (e.g., `Vulnerable`: `+40%` incoming Attack damage regardless of stack count, `-1` stack at turn end), or both. Status damage bypasses Block, triggers `ON_DAMAGE_TAKEN` only (not `ON_DAMAGE_DEALT`), and status duration decreases after the status triggers.
+   - For Attack and Effect Damage, `ON_DAMAGE_TAKEN_BLOCK` reports positive incoming damage before Block absorption; `ON_DAMAGE_TAKEN` reports positive damage reaching HP after Block absorption. Zero amounts do not trigger their corresponding event. Resolve lethal damage, then a revive if available, then defeat if the participant remains at zero HP.
    - **Effect Damage:** Unmodified flat damage (bypasses all modifier zones and Vulnerable), absorbed by Block first.
 6. **3-Zone Attack & Defend Formula:**
    $$\text{finalValue} = \max\Big(0, \Big\lfloor (((( \text{base} + \text{baseAdd} ) \times \text{baseMult} ) + \text{bonusAdd} ) \times \text{bonusMult} ) \times \text{finalMult} + \text{finalAdd} \Big\rfloor \Big)$$
 7. **Lingering Effect Lifecycle:**
-   - Defined by `triggerEvent`, optional `conditions` (if false, no activation and no charge consumed), `stacking` magnitude scaling, and `expirationRules` (`Charges`, `Turns`, or `CombatDuration`; if multiple rules exist, the first satisfied rule terminates the effect).
+   - Defined by `triggerEvent`, optional `conditions` (if false, no activation and no charge consumed), `stacking` magnitude scaling, and `expirationRules` (`Charges`, `Turns`, or `CombatDuration`; if any rule is satisfied, the effect terminates). Turn-based lingering effects expire after their turn-end triggers.
    - Multiple applications of the same lingering effect increase its stacks; all lingering effects purge at combat end unless specified otherwise.
 8. **Qi Pools & Spirit Weighting:**
-   - Five pools (`metal`, `wood`, `water`, `fire`, `earth`), each independently capped at `1024` (overflow triggers `ON_QI_GAINED` without increasing stored Qi above `1024`).
+   - Five pools (`metal`, `wood`, `water`, `fire`, `earth`), each independently capped at `1024` (overflow triggers `ON_QI_GAINED` once with the attempted amount, without increasing stored Qi above `1024`; the per-effect activation guard prevents recursive reactivation in the same chain).
    - `Gain Qi` grants fixed element/amount; `Draw Qi` samples `N` units sequentially (`N` from `variables.json` by Realm + lingering modifiers).
    - Spirit Weighting (`W_metal..W_earth`, non-negative integers combining Spirit Roots + lingering modifiers, without mutating Spirit Roots) is computed once at the start of a draw batch and held constant across all draws in that batch.
    - Probability for element $E$: $P(E) = W_E / \sum W_i$. If all five weights equal `0`, use uniform `20%` (`1/1/1/1/1`) for that draw; if a single element is `0` while others are `> 0`, its probability is `0%`.
 9. **Combat Victory & Defeat:**
-   - Player loses when `currentHP === 0` without a revive effect (or if all combatants have `speed <= 0`).
+   - Player loses when `currentHP === 0` without a revive effect, or when all active participants have `speed <= 0` and no participant is already ready to act under the Action Value scheduler rules.
    - Player wins when all enemies reach `0` HP or via an explicit lingering effect win condition.
 
 ---
@@ -240,16 +271,35 @@ export interface RealmSlotConfig {
 - [ ] **Given** a 3-zone calculation with `base = 5`, `baseAdd = 2`, `baseMult = 1.5`, `bonusAdd = 1`, `bonusMult = 1.2`, `finalMult = 1.4` (Vulnerable), and `finalAdd = 0`, **when** resolved, **then** intermediate floats (`10.5 -> 11.5 -> 13.8 -> 19.32`) are preserved and `Math.floor` produces `19` only at the final step.
 - [ ] **Given** a lingering effect that triggers on `ON_DAMAGE_DEALT` and deals damage, **when** an attack lands, **then** the self-trigger guard silently cancels the recursive self-activation without consuming a charge, and any cross-effect chain terminates strictly at depth `10`.
 - [ ] **Given** combatants with Speed `10`, `50`, and `100`, **when** the Action Value direct time-jump runs across `10` ticks, **then** Speed `100` acts `10` times, Speed `50` acts `5` times, Speed `10` acts `1` time, and simultaneous ties resolve in order `Speed 100 -> Speed 50 -> Speed 10`.
-- [ ] **Given** a participant with `Speed = 0` alongside an active actor with `Speed = 50`, **when** the turn gauge advances, **then** the `Speed = 0` unit gains `0` gauge and never acts; if all units reach `Speed = 0`, combat immediately ends in player defeat.
+- [ ] **Given** a participant with `Speed = 0` alongside an active actor with `Speed = 50`, **when** the turn gauge advances, **then** the `Speed = 0` unit gains `0` gauge and acts only if already ready; if all units have `Speed <= 0`, an already-ready actor may act, and otherwise combat ends in player defeat.
+- [ ] **Given** multiple ready actors, **when** the scheduler chooses the next actor, **then** it orders them by accumulated gauge descending, Speed descending, player priority, and entity ID ascending; it processes ready actors before advancing time.
 - [ ] **Given** a participant at turn start with `10` Block, `3` stacks of Poison, and an `ON_TURN_START` lingering effect, **when** turn upkeep executes, **then** Poison deals `3` HP damage bypassing Block (`ON_DAMAGE_TAKEN` fired, `ON_DAMAGE_DEALT` not fired), Block halves to `5`, Qi is drawn, and `ON_TURN_START` lingering effects execute in that exact sequence.
 - [ ] **Given** `max_spirit_root = 100`, **when** Spirit Roots are rolled pre-run, **then** values `0..50` are sampled at twice the frequency of values `51..100`, and locking `2` Talents multiplies `baseTalentRerollCost` by `4` (`2^2`).
-- [ ] **Given** a CSV reward pool where all rows compute `finalWeight <= 0` after applying negative element modifiers, **when** generating a 1-of-3 reward choice, **then** weights clamp at `0`, the uniform fallback pool activates, and no duplicate rewards or already-owned cards appear.
+- [ ] **Given** a CSV reward pool where all eligible rows compute `finalWeight <= 0` after applying negative element modifiers, **when** generating a reward offering, **then** the always-valid backup pool is used, no duplicate rewards or already-owned cards appear, and the number offered is at most `3`.
 - [ ] **Given** a player in Realm 1 with `100` max HP, `1` current HP, and sufficient Cultivation Points, **when** triggering a Breakthrough after completing a node, **then** Realm becomes `2`, `maxHP` becomes `200`, `currentHP` heals to `101`, slots update to `4` Active / `1` Passive, and cumulative Cultivation Points remain unspent.
 - [ ] **Given** external data contains parser or validation issues, **when** the game starts, **then** each issue is written to `logs/warnings.log` with its source and location where available; the log is cleared before parsing on the next startup, and fatal errors are still surfaced.
+- [ ] **Given** an invalid data file, **when** it is loaded, **then** only the affected content is disabled and unrelated content can still load.
+- [ ] **Given** `variables.json` is invalid, **when** startup validates configuration, **then** the game stops and surfaces an error.
+- [ ] **Given** a Talent or Ability references an invalid definition or unknown effect ID, **when** startup validates content, **then** that content is skipped and the issue is added to the warning log.
+- [ ] **Given** a numeric value is non-finite, **when** it is validated, **then** it is replaced by the applicable configured/domain maximum and the correction is logged.
+- [ ] **Given** more than 100 non-favorited completed runs are stored, **when** the next run is completed, **then** only the 100 most recent non-favorited runs are retained while favorited runs remain stored separately.
 
 ---
 
 ## 6. Open Questions & `[TBD]` Placeholders
-1. **`variables.json` Numeric Tuning:** Populate the `"TODO"` keys in `data/variables.json` (starting HP/Speed, reroll base costs, Cultivation/Karma rewards per node and run outcome, Realm 2–5 Cultivation thresholds, and Realm base Qi draw counts).
-2. **Enemy AI Targeting & Priority (`Section 4.3.6`):** Currently stubbed to random selection among affordable, legal abilities. Define target selection rules (e.g., random vs. lowest HP) and ability priority logic when ready.
-3. **Node Category Distribution Weights:** Specify the probability weights for assigning `Combat`, `Bounty`, `Encounter`, and `Recovery` categories during Floor DAG generation.
+**Implementation hold rule:** Every item below is intentionally open. When implementation reaches one, stop before choosing behavior or adding the affected implementation, alert the user, and wait for a decision. Do not invent defaults.
+
+1. **Manual numeric tuning:** Leave `"TODO"` values in `variables.json` unchanged for the user to fill in manually. Pause before implementing behavior that depends on an unset value. we will discuss this further when it is time to implement, or if the user asks.
+2. **Enemy encounter pool contents and scaling:** Create empty per-Floor pool placeholders marked `TODO`; do not fill in contents or scaling rules. we will discuss this further when it is time to implement, or if the user asks.
+3. **Encounter pool contents:** Create empty per-Floor pool placeholders marked `TODO`; do not fill in selection weights, contents, rewards, or effects. we will discuss this further when it is time to implement, or if the user asks.
+4. **High and Exceptional rewards:** Their usage is undecided. we will discuss this further when it is time to implement, or if the user asks.
+5. **Backup reward pool:** Its source, contents, validation, and behavior if the backup itself has too few valid rewards are undecided. we will discuss this further when it is time to implement, or if the user asks.
+6. **Post-Realm-5 Cultivation:** The conversion uses a cube-root ratio, but whether it applies to cumulative or incremental excess Cultivation and how Karma is granted remains undecided. we will discuss this further when it is time to implement, or if the user asks.
+7. **Difficulty Modifier content:** The available modifiers and their exact difficulty and Karma-reward effects are undecided. we will discuss this further when it is time to implement, or if the user asks.
+8. **Talent and Ability schemas:** Required fields are not defined. At startup, invalid definitions/effect IDs are collected; any Talent or Ability referencing invalid content is skipped and logged.
+9. **Negative and numeric-limit handling:** Negative values remain undefined. `INTEGER_LIMIT` and the mapping of non-finite fields to their applicable maximum are also undefined; non-finite values otherwise clamp to the applicable maximum and are logged. we will discuss this further when it is time to implement, or if the user asks.
+10. **Trigger depth counting:** Cross-effect chains are subject to the depth limit, and a lingering effect applying itself counts as a nested activation. Whether the initial activation counts toward the limit is undecided. we will discuss this further when it is time to implement, or if the user asks.
+11. **All-zero-Speed readiness:** Initial gauges are `0`; when all Speeds are `0`, the threshold is also `0`, which may make every actor ready. Confirm the intended behavior before implementing this edge case.
+12. **Critical configuration failure:** Invalid `variables.json` stops startup and surfaces an error; invalid non-critical content disables only the affected content.
+13. **Run history persistence:** In-progress run details and the last 100 non-favorited completed runs must be stored; favorites are retained separately. The exact run-record schema can be chosen to fit the project.
+14. **Advanced enemy AI:** Each ability stores one or more targeting rules from the defined five-rule set. Ability priority and further enemy AI behavior are deferred. we will discuss this further when it is time to implement, or if the user asks.
