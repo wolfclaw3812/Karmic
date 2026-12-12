@@ -1,1 +1,3 @@
-rootProject.name = 'karmic-core'
+rootProject.name = 'karmic'
+
+include ':engine', ':desktop'

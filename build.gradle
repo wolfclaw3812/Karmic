@@ -1,61 +1,23 @@
-plugins {
-    id 'java'
-}
+subprojects {
+    apply plugin: 'java'
 
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.19.2'
-    implementation 'org.apache.commons:commons-csv:1.14.1'
-    testImplementation platform('org.junit:junit-bom:5.12.2')
-    testImplementation 'org.junit.jupiter:junit-jupiter'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-}
-
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(25)
+    repositories {
+        mavenCentral()
     }
-}
 
-tasks.withType(JavaCompile).configureEach {
-    options.release = 25
-}
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(25)
+        }
+    }
 
-tasks.named('test') {
-    useJUnitPlatform()
-    failOnNoDiscoveredTests = false
-}
+    tasks.withType(JavaCompile).configureEach {
+        options.release = 25
+    }
 
-tasks.register('verifyMapGenerator', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'karmic.map.FloorMapGeneratorTest'
-}
-
-tasks.register('verifyEngineFoundations', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'karmic.engine.EngineFoundationsTest'
-}
-
-tasks.register('verifyEventDispatcher', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'karmic.engine.EventDispatcherTest'
-}
-
-tasks.register('verifyDataLoading', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'karmic.data.DataLoadingTest'
-}
-
-tasks.named('check') {
-    dependsOn tasks.named('verifyMapGenerator')
-    dependsOn tasks.named('verifyEngineFoundations')
-    dependsOn tasks.named('verifyEventDispatcher')
-    dependsOn tasks.named('verifyDataLoading')
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        failOnNoDiscoveredTests = false
+        workingDir = rootProject.projectDir
+    }
 }
