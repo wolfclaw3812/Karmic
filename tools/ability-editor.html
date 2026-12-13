@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karmic - Ability Editor</title>
+<style>
+  :root { --bg:#12151c; --panel:#191e28; --panel-2:#212836; --border:#2e3748; --text:#e6ebf5; --muted:#93a1b8; --accent:#6aa6ff; --accent-2:#4f8cf0; --danger:#e55c6c; --ok:#4ec98f; --warn:#f0b857; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0; letter-spacing:.3px; }
+  button { background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 11px; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--accent-2); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.danger { border-color:#6b2b34; color:#ff9da8; }
+  button.small { padding:3px 8px; font-size:12px; }
+  input, select, textarea { background:#10131a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font:inherit; font-size:13px; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  input[type="checkbox"] { accent-color:var(--accent-2); }
+  .row, .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .status-pill { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--panel-2); color:var(--muted); border:1px solid var(--border); }
+  .status-pill.ok { color:var(--ok); border-color:#275843; }
+  .status-pill.warn { color:var(--warn); border-color:#634d22; }
+  .layout { display:grid; grid-template-columns:260px minmax(0,1fr) 380px; flex:1; min-height:0; }
+  .sidebar { background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .sidebar-top { padding:10px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px; }
+  .ability-list { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .ability-item { padding:8px 10px; text-align:left; border-radius:6px; border:1px solid transparent; background:var(--panel-2); cursor:pointer; }
+  .ability-item.active { border-color:var(--accent); background:#22304a; }
+  .ability-item .meta { font-size:11px; color:var(--muted); margin-top:3px; overflow-wrap:anywhere; }
+  .main { overflow-y:auto; padding:16px 20px 40px; display:flex; flex-direction:column; gap:16px; min-height:0; }
+  .preview-pane { background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .preview-header { padding:10px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; }
+  .validation-box { padding:8px 12px; border-bottom:1px solid var(--border); font-size:12px; max-height:180px; overflow-y:auto; }
+  .validation-ok { color:var(--ok); }
+  .validation-err { color:#ff9da8; margin:2px 0; overflow-wrap:anywhere; }
+  #jsonPreview { flex:1; width:100%; border:0; border-radius:0; resize:none; font-family:Consolas,"Cascadia Code",monospace; font-size:12px; line-height:1.45; padding:12px; background:#0d1016; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
+  .card h2 { margin:0; font-size:14px; color:#cfe0ff; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .grid-2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .field label, .muted { font-size:12px; color:var(--muted); }
+  .term, .effect { background:var(--panel-2); border:1px solid var(--border); border-radius:6px; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .term select, .term input[type="number"] { max-width:180px; }
+  .checks { display:flex; flex-wrap:wrap; gap:8px 14px; }
+  .checks label { font-size:12px; display:inline-flex; align-items:center; gap:5px; }
+  .effect textarea { width:100%; min-height:58px; resize:vertical; font-family:Consolas,"Cascadia Code",monospace; line-height:1.4; }
+  .effect fieldset { border:0; padding:0; margin:0; min-width:0; }
+  .effect-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .hidden { display:none; }
+  @media (max-width:1100px) { .layout { grid-template-columns:220px minmax(0,1fr); overflow:auto; } .preview-pane { grid-column:1 / -1; min-height:350px; border-left:0; border-top:1px solid var(--border); } body { overflow:auto; min-height:100vh; height:auto; } .layout { min-height:calc(100vh - 70px); } .main, .sidebar { max-height:75vh; } }
+  @media (max-width:650px) { .layout { display:flex; flex-direction:column; } .sidebar { max-height:250px; } .main { max-height:none; overflow:visible; padding:12px; } .grid-2 { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><h1>Karmic Ability Editor</h1><span id="fileStatus" class="status-pill warn">Built-in copy (not linked to file)</span></div>
+  <div class="toolbar">
+    <button id="btnOpen">Open abilities.json</button>
+    <button id="btnSave" class="primary">Save abilities.json</button>
+    <button id="btnDownload">Download JSON</button>
+    <button id="btnCopy">Copy JSON</button>
+    <input id="fileFallback" type="file" accept=".json,application/json" class="hidden">
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <input id="searchInput" type="search" aria-label="Filter abilities" placeholder="Filter abilities by name or ID...">
+      <div class="row">
+        <button id="btnNew" class="primary" style="flex:1">+ New Ability</button>
+        <button id="btnDuplicate">Duplicate</button>
+      </div>
+    </div>
+    <div id="abilityList" class="ability-list"></div>
+  </aside>
+  <main id="editorMain" class="main"></main>
+  <section class="preview-pane">
+    <div class="preview-header"><span>Live JSON &amp; Validation</span><span id="countBadge" class="muted"></span></div>
+    <div id="validationBox" class="validation-box" aria-live="polite"></div>
+    <textarea id="jsonPreview" aria-label="JSON preview" readonly spellcheck="false"></textarea>
+  </section>
+</div>
+<script>
+"use strict";
+const ELEMENTS = ["metal", "wood", "water", "fire", "earth"];
+const TARGETS = ["SELF", "TARGET_ENEMY", "TARGET_ALLY", "ALL_ENEMIES", "ALL_ALLIES"];
+const PRESETS = {
+  attack: { id:"attack", amount:3 },
+  defend: { id:"defend", amount:3 },
+  effect_damage: { id:"effect_damage", amount:3 },
+  direct_hp: { id:"direct_hp", amount:-1 },
+  apply_status: { id:"apply_status", statusId:"poison", stacks:1 },
+  remove_status: { id:"remove_status", statusId:"poison" },
+  gain_qi: { id:"gain_qi", element:"fire", amount:1 },
+  draw_qi: { id:"draw_qi", amount:1 },
+  apply_lingering: { id:"apply_lingering", lingeringId:"", stacks:1 }
+};
+const EFFECT_FIELDS = {
+  attack: [["amount", "number"]], defend: [["amount", "number"]],
+  effect_damage: [["amount", "number"]], direct_hp: [["amount", "number"]],
+  apply_status: [["statusId", "text"], ["stacks", "number"]],
+  remove_status: [["statusId", "text"], ["stacks", "optional-number"]],
+  gain_qi: [["element", "element"], ["amount", "number"]],
+  draw_qi: [["amount", "number"]],
+  apply_lingering: [["lingeringId", "text"], ["stacks", "optional-number"]]
+};
+
+let docRoot = {
+  abilities: [
+    {
+      id: "basic_attack",
+      name: "Basic Attack",
+      type: "ACTIVE",
+      cost: [{ kind: "ANY", amount: 1 }],
+      targetingRules: ["TARGET_ENEMY"],
+      effects: [{ id: "attack", amount: 3 }]
+    },
+    {
+      id: "double_attack",
+      name: "Double Attack",
+      type: "ACTIVE",
+      cost: [
+        { kind: "SINGLE_ELEMENT", amount: 1 },
+        { kind: "SINGLE_ELEMENT", amount: 1 }
+      ],
+      targetingRules: ["TARGET_ENEMY"],
+      effects: [{ id: "attack", amount: 3 }, { id: "attack", amount: 3 }]
+    }
+  ]
+};
+let selectedIndex = 0;
+let fileHandle = null;
+let dirty = false;
+let effectDrafts = new WeakMap();
+const $ = id => document.getElementById(id);
+const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const clone = value => JSON.parse(JSON.stringify(value));
+
+function setStatus(text, cls = "") {
+  $("fileStatus").textContent = text;
+  $("fileStatus").className = "status-pill" + (cls ? " " + cls : "");
+}
+
+function changed() {
+  dirty = true;
+  setStatus("Unsaved changes", "warn");
+  renderSidebar();
+  refreshPreview();
+}
+
+function draftsFor(list) {
+  if (!effectDrafts.has(list)) effectDrafts.set(list, list.map(value => ({ text:JSON.stringify(value, null, 2), invalid:false })));
+  return effectDrafts.get(list);
+}
+
+function uniqueId(base) {
+  const ids = new Set(docRoot.abilities.map(ability => ability.id));
+  let id = base, n = 2;
+  while (ids.has(id)) id = `${base}_${n++}`;
+  return id;
+}
+
+function validateEffect(value, location, errors) {
+  if (typeof value === "string") {
+    if (!value.trim()) errors.push(`${location}: effect ID is required`);
+    value = { id:value };
+  }
+  if (!isObject(value) || typeof value.id !== "string" || !value.id.trim()) {
+    errors.push(`${location}: use an effect ID string or an object with a non-empty id`);
+    return;
+  }
+  for (const [key, param] of Object.entries(value)) {
+    if (key !== "id" && param !== null && !["string", "number", "boolean"].includes(typeof param)) {
+      errors.push(`${location}.${key}: parameters must be strings, numbers, booleans, or null`);
+    } else if (typeof param === "number" && !Number.isFinite(param)) {
+      errors.push(`${location}.${key}: number must be finite`);
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(EFFECT_FIELDS, value.id)) {
+    for (const [key, kind] of EFFECT_FIELDS[value.id]) {
+      const param = value[key];
+      if (kind === "optional-number" && (param === undefined || param === null)) continue;
+      if ((kind === "number" || kind === "optional-number") && (typeof param !== "number" || !Number.isFinite(param))) errors.push(`${location}.${key}: numeric parameter is required`);
+      if (kind === "text" && (typeof param !== "string" || !param.trim())) errors.push(`${location}.${key}: non-empty string is required`);
+      if (kind === "element" && (typeof param !== "string" || !ELEMENTS.includes(param.trim().toLowerCase()))) errors.push(`${location}.${key}: valid element is required`);
+    }
+  }
+}
+
+function validate() {
+  const errors = [], ids = new Set();
+  docRoot.abilities.forEach((ability, index) => {
+    const loc = `abilities[${index}] (${ability.id || "unnamed"})`;
+    if (typeof ability.id !== "string" || !ability.id.trim()) errors.push(`${loc}: id is required`);
+    else if (ids.has(ability.id.trim())) errors.push(`${loc}: duplicate id`);
+    else ids.add(ability.id.trim());
+    if (typeof ability.name !== "string" || !ability.name.trim()) errors.push(`${loc}: name is required`);
+    if (!["ACTIVE", "PASSIVE"].includes(ability.type)) errors.push(`${loc}: type must be ACTIVE or PASSIVE`);
+    if (ability.icon !== undefined && ability.icon !== null && (typeof ability.icon !== "string" || !ability.icon.trim())) errors.push(`${loc}: icon must be a non-empty string`);
+    if (ability.type === "PASSIVE" && ability.cost.length) errors.push(`${loc}: passive abilities must have an empty cost`);
+    ability.cost.forEach((term, i) => {
+      const where = `${loc}.cost[${i}]`;
+      if (!["ELEMENT", "SINGLE_ELEMENT", "ANY"].includes(term.kind)) errors.push(`${where}: invalid kind`);
+      if (!Number.isInteger(term.amount) || term.amount < 1 || term.amount > 2147483647) errors.push(`${where}: amount must be an integer from 1 to 2147483647`);
+      if (term.kind === "ELEMENT" && !ELEMENTS.includes(String(term.element || "").toLowerCase())) errors.push(`${where}: choose an element`);
+      if (term.kind === "SINGLE_ELEMENT" && term.excludeElements != null &&
+          (!Array.isArray(term.excludeElements) || term.excludeElements.some(e => !ELEMENTS.includes(String(e).toLowerCase())))) errors.push(`${where}: invalid excluded elements`);
+    });
+    if (ability.targetingRules != null && (!Array.isArray(ability.targetingRules) || ability.targetingRules.some(rule => !TARGETS.includes(rule)))) errors.push(`${loc}: invalid targeting rules`);
+    function checkEffects(list, where) {
+      if (!list.length) errors.push(`${where}: at least one effect is required`);
+      const drafts = draftsFor(list);
+      list.forEach((effect, i) => {
+        if (drafts[i].invalid) errors.push(`${where}[${i}]: invalid JSON`);
+        else validateEffect(effect, `${where}[${i}]`, errors);
+      });
+    }
+    checkEffects(ability.effects, `${loc}.effects`);
+    if (ability.bonusEffects !== undefined) {
+      if (ability.type !== "ACTIVE") errors.push(`${loc}: bonus effects require an active ability`);
+      if (typeof ability.bonusEffects.previousAbilityId !== "string" || !ability.bonusEffects.previousAbilityId.trim()) errors.push(`${loc}: previous ability ID is required`);
+      checkEffects(ability.bonusEffects.effects, `${loc}.bonusEffects.effects`);
+    }
+  });
+  return errors;
+}
+
+function refreshPreview() {
+  const errors = validate();
+  $("jsonPreview").value = JSON.stringify(docRoot, null, 2) + "\n";
+  $("countBadge").textContent = `${docRoot.abilities.length} ability template(s)`;
+  $("validationBox").innerHTML = errors.length
+    ? errors.map(error => `<div class="validation-err">${escapeHtml(error)}</div>`).join("")
+    : `<div class="validation-ok">Valid structure. Effect IDs must be registered in the engine.</div>`;
+}
+
+function renderSidebar() {
+  const filter = $("searchInput").value.trim().toLowerCase();
+  const list = $("abilityList");
+  list.innerHTML = "";
+  docRoot.abilities.forEach((ability, index) => {
+    if (!`${ability.id} ${ability.name}`.toLowerCase().includes(filter)) return;
+    const button = document.createElement("button");
+    button.className = "ability-item" + (index === selectedIndex ? " active" : "");
+    button.innerHTML = `<strong>${escapeHtml(ability.name || "(unnamed)")}</strong><div class="meta">${escapeHtml(ability.id || "(no id)")} &middot; ${escapeHtml(ability.type || "unknown")}</div>`;
+    button.onclick = () => { selectedIndex = index; renderAll(); };
+    list.appendChild(button);
+  });
+}
+
+function options(values, selected) {
+  const all = values.includes(selected) ? values : [selected, ...values];
+  return all.map(value => `<option value="${escapeHtml(value)}"${value === selected ? " selected" : ""}>${escapeHtml(value)}</option>`).join("");
+}
+
+function renderCost(ability, main) {
+  const card = document.createElement("section");
+  card.className = "card";
+  card.innerHTML = `<h2><span>Qi Cost</span><button class="small add-cost">+ Add Cost</button></h2>
+    <div class="muted">Empty means free. Multiple SINGLE_ELEMENT terms must use different elements; ANY can use any combination. Passive abilities must be free.</div><div class="terms"></div>`;
+  const terms = card.querySelector(".terms");
+  ability.cost.forEach((term, index) => {
+    const box = document.createElement("div");
+    box.className = "term";
+    const excluded = Array.isArray(term.excludeElements) ? term.excludeElements : [];
+    box.innerHTML = `<div class="row">
+      <div class="field"><label>Kind</label><select class="kind" aria-label="Cost kind ${index + 1}">${options(["ANY","ELEMENT","SINGLE_ELEMENT"], term.kind || "")}</select></div>
+      <div class="field"><label>Amount</label><input class="amount" aria-label="Cost amount ${index + 1}" type="number" min="1" step="1" value="${escapeHtml(term.amount ?? "")}"></div>
+      ${term.kind === "ELEMENT" ? `<div class="field"><label>Element</label><select class="element" aria-label="Cost element ${index + 1}">${options(ELEMENTS, String(term.element || "").toLowerCase())}</select></div>` : ""}
+      <button class="small danger remove" aria-label="Remove cost ${index + 1}">Remove</button></div>
+      ${term.kind === "SINGLE_ELEMENT" ? `<div class="muted">Excluded elements</div><div class="checks">${ELEMENTS.map(el => `<label><input type="checkbox" value="${el}" ${excluded.some(e => String(e).toLowerCase() === el) ? "checked" : ""}>${el}</label>`).join("")}</div>` : ""}`;
+    box.querySelector(".kind").onchange = e => {
+      term.kind = e.target.value;
+      delete term.element;
+      delete term.excludeElements;
+      if (term.kind === "ELEMENT") term.element = "metal";
+      changed(); renderMain();
+    };
+    box.querySelector(".amount").oninput = e => { term.amount = e.target.value === "" ? null : Number(e.target.value); changed(); };
+    const element = box.querySelector(".element");
+    if (element) element.onchange = e => { term.element = e.target.value; changed(); };
+    box.querySelectorAll(".checks input").forEach(input => input.onchange = () => {
+      term.excludeElements = Array.from(box.querySelectorAll(".checks input:checked"), el => el.value);
+      if (!term.excludeElements.length) delete term.excludeElements;
+      changed();
+    });
+    box.querySelector(".remove").onclick = () => { ability.cost.splice(index, 1); changed(); renderMain(); };
+    terms.appendChild(box);
+  });
+  card.querySelector(".add-cost").onclick = () => { ability.cost.push({ kind:"ANY", amount:1 }); changed(); renderMain(); };
+  main.appendChild(card);
+}
+
+function renderEffects(list, title, main) {
+  const card = document.createElement("section");
+  card.className = "card";
+  card.innerHTML = `<h2><span>${escapeHtml(title)}</span></h2>
+    <div class="muted">Effects resolve in order. Edit each invocation as a JSON string or object; effect IDs must be registered. Parameters may be strings, numbers, or booleans.</div>
+    <div class="effects"></div>
+    <div class="row"><select class="preset" aria-label="Effect preset"><option value="">Custom effect</option>${Object.keys(PRESETS).map(id => `<option value="${id}">${id}</option>`).join("")}</select><button class="small add">+ Add Effect</button></div>`;
+  const drafts = draftsFor(list);
+  list.forEach((effect, index) => {
+    const box = document.createElement("div");
+    box.className = "effect";
+    const fields = isObject(effect) && Object.prototype.hasOwnProperty.call(EFFECT_FIELDS, effect.id)
+      ? EFFECT_FIELDS[effect.id] : [];
+    box.innerHTML = `<div class="effect-head"><span class="muted">Effect ${index + 1}${isObject(effect) && effect.id ? `: ${escapeHtml(effect.id)}` : ""}</span><div class="row"><button class="small up" aria-label="Move ${escapeHtml(title)} effect ${index + 1} up" ${index === 0 ? "disabled" : ""}>Up</button><button class="small down" aria-label="Move ${escapeHtml(title)} effect ${index + 1} down" ${index === list.length - 1 ? "disabled" : ""}>Down</button><button class="small danger remove" aria-label="Remove ${escapeHtml(title)} effect ${index + 1}">Remove</button></div></div>
+      <fieldset class="param-fields grid-2">${fields.map(([key, kind]) => {
+        const label = `${title} effect ${index + 1} ${key}`;
+        const current = effect[key] ?? "";
+        const control = kind === "element"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(ELEMENTS, String(current).toLowerCase())}</select>`
+          : `<input data-param="${key}" aria-label="${escapeHtml(label)}" type="${kind.includes("number") ? "number" : "text"}" ${kind.includes("number") ? 'step="any"' : ""} value="${escapeHtml(current)}">`;
+        return `<div class="field"><label>${escapeHtml(key)}${kind === "optional-number" ? " (optional)" : ""}</label>${control}</div>`;
+      }).join("")}</fieldset>
+      <details ${drafts[index].invalid ? "open" : ""}><summary>Invocation JSON</summary><textarea aria-label="${escapeHtml(title)} effect ${index + 1}" spellcheck="false"></textarea></details>`;
+    const input = box.querySelector("textarea");
+    input.value = drafts[index].text;
+    box.querySelector(".param-fields").disabled = drafts[index].invalid;
+    input.oninput = () => {
+      drafts[index].text = input.value;
+      try { list[index] = JSON.parse(input.value); drafts[index].invalid = false; }
+      catch { drafts[index].invalid = true; }
+      box.querySelector(".param-fields").disabled = true;
+      changed();
+    };
+    input.onchange = () => renderMain();
+    box.querySelectorAll("[data-param]").forEach(control => control.oninput = () => {
+      const key = control.dataset.param;
+      const kind = fields.find(field => field[0] === key)[1];
+      if (kind === "optional-number" && control.value === "") delete list[index][key];
+      else if (kind.includes("number")) list[index][key] = control.value === "" ? null : Number(control.value);
+      else list[index][key] = control.value;
+      drafts[index].text = JSON.stringify(list[index], null, 2);
+      drafts[index].invalid = false;
+      input.value = drafts[index].text;
+      changed();
+    });
+    function move(to) {
+      [list[index], list[to]] = [list[to], list[index]];
+      [drafts[index], drafts[to]] = [drafts[to], drafts[index]];
+      changed(); renderMain();
+    }
+    box.querySelector(".up").onclick = () => move(index - 1);
+    box.querySelector(".down").onclick = () => move(index + 1);
+    box.querySelector(".remove").onclick = () => { list.splice(index, 1); drafts.splice(index, 1); changed(); renderMain(); };
+    card.querySelector(".effects").appendChild(box);
+  });
+  card.querySelector(".add").onclick = () => {
+    const preset = card.querySelector(".preset").value;
+    const value = preset ? clone(PRESETS[preset]) : { id:"" };
+    list.push(value);
+    drafts.push({ text:JSON.stringify(value, null, 2), invalid:false });
+    changed(); renderMain();
+  };
+  main.appendChild(card);
+}
+
+function renderMain() {
+  const main = $("editorMain");
+  main.innerHTML = "";
+  const ability = docRoot.abilities[selectedIndex];
+  if (!ability) {
+    main.innerHTML = `<div class="card"><p class="muted">Open an abilities.json file or click <strong>+ New Ability</strong> to get started.</p></div>`;
+    return;
+  }
+  const core = document.createElement("section");
+  core.className = "card";
+  core.innerHTML = `<h2><span>Ability Details</span><button class="danger small delete">Delete Ability</button></h2>
+    <div class="grid-2">
+      <div class="field"><label for="abilityId">ID</label><input id="abilityId" value="${escapeHtml(ability.id ?? "")}"></div>
+      <div class="field"><label for="abilityName">Name</label><input id="abilityName" value="${escapeHtml(ability.name ?? "")}"></div>
+      <div class="field"><label for="abilityType">Type</label><select id="abilityType">${options(["ACTIVE","PASSIVE"], ability.type || "")}</select></div>
+      <div class="field"><label for="abilityIcon">Icon key (optional)</label><input id="abilityIcon" value="${escapeHtml(ability.icon ?? "")}"></div>
+    </div>`;
+  core.querySelector("#abilityId").oninput = e => { ability.id = e.target.value; changed(); };
+  core.querySelector("#abilityName").oninput = e => { ability.name = e.target.value; changed(); };
+  core.querySelector("#abilityType").onchange = e => { ability.type = e.target.value; changed(); renderMain(); };
+  core.querySelector("#abilityIcon").oninput = e => { if (e.target.value) ability.icon = e.target.value; else delete ability.icon; changed(); };
+  core.querySelector(".delete").onclick = () => {
+    if (!confirm(`Delete "${ability.name || ability.id}"?`)) return;
+    docRoot.abilities.splice(selectedIndex, 1);
+    selectedIndex = Math.max(0, Math.min(selectedIndex, docRoot.abilities.length - 1));
+    changed(); renderMain();
+  };
+  main.appendChild(core);
+  renderCost(ability, main);
+  const targets = document.createElement("section");
+  targets.className = "card";
+  const rules = Array.isArray(ability.targetingRules) ? ability.targetingRules : [];
+  targets.innerHTML = `<h2>Targeting Rules</h2><div class="muted">With no rules selected, the engine targets the user (SELF).</div><div class="checks">${TARGETS.map(rule => `<label><input type="checkbox" value="${rule}" ${rules.includes(rule) ? "checked" : ""}>${rule}</label>`).join("")}</div>`;
+  targets.querySelectorAll("input").forEach(input => input.onchange = () => {
+    ability.targetingRules = Array.from(targets.querySelectorAll("input:checked"), el => el.value);
+    changed();
+  });
+  main.appendChild(targets);
+  renderEffects(ability.effects, "Effects", main);
+  const bonus = document.createElement("section");
+  bonus.className = "card";
+  bonus.innerHTML = `<h2>Previous-Ability Bonus</h2>
+    <label class="row"><input class="enabled" type="checkbox" ${ability.bonusEffects !== undefined ? "checked" : ""}> Enable bonus effects</label>
+    <div class="muted">After this combatant's last successful active ability matches the ID, bonus effects run after the normal effects. The previous ability persists across turns.</div>
+    ${ability.bonusEffects !== undefined ? `<div class="field"><label for="previousId">Previous ability ID</label><input id="previousId" list="abilityIds" value="${escapeHtml(ability.bonusEffects.previousAbilityId ?? "")}"><datalist id="abilityIds">${docRoot.abilities.filter(a => a.type === "ACTIVE").map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join("")}</datalist></div>` : ""}`;
+  bonus.querySelector(".enabled").onchange = e => {
+    if (e.target.checked) ability.bonusEffects = { previousAbilityId:"", effects:[] };
+    else if (confirm("Remove the bonus effects?")) delete ability.bonusEffects;
+    else { e.target.checked = true; return; }
+    changed(); renderMain();
+  };
+  const previous = bonus.querySelector("#previousId");
+  if (previous) previous.oninput = e => { ability.bonusEffects.previousAbilityId = e.target.value; changed(); };
+  main.appendChild(bonus);
+  if (ability.bonusEffects !== undefined) renderEffects(ability.bonusEffects.effects, "Bonus Effects", main);
+}
+
+function renderAll() { renderSidebar(); renderMain(); refreshPreview(); }
+
+function checkImport(parsed) {
+  if (!isObject(parsed) || !Array.isArray(parsed.abilities)) throw new Error("Expected an object with an abilities array.");
+  parsed.abilities.forEach((ability, i) => {
+    if (!isObject(ability) || !Array.isArray(ability.cost) || !ability.cost.every(isObject) || !Array.isArray(ability.effects)) throw new Error(`abilities[${i}] must be an object with cost and effects arrays; cost terms must be objects.`);
+    if (ability.targetingRules != null && !Array.isArray(ability.targetingRules)) throw new Error(`abilities[${i}].targetingRules must be an array.`);
+    if (ability.bonusEffects !== undefined && (!isObject(ability.bonusEffects) || !Array.isArray(ability.bonusEffects.effects))) throw new Error(`abilities[${i}].bonusEffects must be an object with an effects array.`);
+  });
+}
+
+async function openFile(file, handle) {
+  try {
+    const parsed = JSON.parse(await file.text());
+    checkImport(parsed);
+    docRoot = parsed;
+    fileHandle = handle;
+    selectedIndex = 0;
+    effectDrafts = new WeakMap();
+    dirty = false;
+    setStatus(`Loaded: ${file.name}`, "ok");
+    renderAll();
+  } catch (error) { alert(`Could not open abilities file: ${error.message}`); }
+}
+
+function exportText() {
+  const errors = validate();
+  if (errors.length) { alert(`Fix the ${errors.length} validation error(s) before exporting.`); return null; }
+  return JSON.stringify(docRoot, null, 2) + "\n";
+}
+
+function downloadJson(text) {
+  const url = URL.createObjectURL(new Blob([text], { type:"application/json" }));
+  const link = document.createElement("a");
+  link.href = url; link.download = "abilities.json"; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setStatus("Downloaded abilities.json", "ok");
+}
+
+$("btnOpen").onclick = async () => {
+  if (dirty && !confirm("Discard unsaved changes and open another file?")) return;
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await window.showOpenFilePicker({ types:[{ description:"JSON Files", accept:{ "application/json":[".json"] } }] });
+      await openFile(await handle.getFile(), handle);
+      return;
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      alert(`Could not use file picker: ${error.message}. Choose a file using the fallback picker.`);
+    }
+  }
+  $("fileFallback").click();
+};
+$("fileFallback").onchange = async e => {
+  const file = e.target.files[0];
+  if (file) await openFile(file, null);
+  e.target.value = "";
+};
+$("btnSave").onclick = async () => {
+  const text = exportText();
+  if (text === null) return;
+  if (!fileHandle || !fileHandle.createWritable) { downloadJson(text); return; }
+  try {
+    const writable = await fileHandle.createWritable();
+    await writable.write(text);
+    await writable.close();
+    dirty = false;
+    setStatus(`Saved to ${fileHandle.name}`, "ok");
+  } catch (error) { alert(`Could not save file: ${error.message}. Use Download JSON to save a copy.`); }
+};
+$("btnDownload").onclick = () => { const text = exportText(); if (text !== null) downloadJson(text); };
+$("btnCopy").onclick = async () => {
+  const text = exportText();
+  if (text === null) return;
+  try { await navigator.clipboard.writeText(text); setStatus("Copied JSON to clipboard", "ok"); }
+  catch (error) { alert(`Could not copy JSON: ${error.message}. Use Download JSON instead.`); }
+};
+$("searchInput").oninput = renderSidebar;
+$("btnNew").onclick = () => {
+  docRoot.abilities.push({ id:uniqueId("new_ability"), name:"New Ability", type:"ACTIVE", cost:[], targetingRules:[], effects:[] });
+  selectedIndex = docRoot.abilities.length - 1;
+  changed(); renderMain();
+};
+$("btnDuplicate").onclick = () => {
+  const ability = docRoot.abilities[selectedIndex];
+  if (!ability) return;
+  const lists = [ability.effects, ...(ability.bonusEffects ? [ability.bonusEffects.effects] : [])];
+  if (lists.some(list => draftsFor(list).some(draft => draft.invalid))) { alert("Fix invalid effect JSON before duplicating this ability."); return; }
+  const copy = clone(ability);
+  copy.id = uniqueId((ability.id || "ability") + "_copy");
+  copy.name = (ability.name || "Ability") + " Copy";
+  docRoot.abilities.push(copy);
+  selectedIndex = docRoot.abilities.length - 1;
+  changed(); renderMain();
+};
+window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
+renderAll();
+</script>
+</body>
+</html>

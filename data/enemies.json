@@ -1,0 +1,101 @@
+{
+  "_TODO": "Define enemy templates referenced by enemyID in data/pools/enemy_encounters_floor*.json.",
+  "enemies": [
+    {
+      "id": 1,
+      "name": "Unlucky Fool",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 2,
+      "name": "Wandering Swordsman",
+      "maxHp": 55,
+      "speed": 18,
+      "spiritRoots": {
+        "METAL": 2,
+        "WOOD": 0,
+        "WATER": 0,
+        "FIRE": 2,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 3,
+      "activeAbilities": [
+        "basic_attack",
+        "double_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 3,
+      "name": "Farmer",
+      "maxHp": 40,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 3,
+      "activeAbilities": [
+        "basic_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 4,
+      "name": "\"Farmer\"",
+      "maxHp": 280,
+      "speed": 40,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 40,
+        "WATER": 20,
+        "FIRE": 0,
+        "EARTH": 20
+      },
+      "baseQiDrawCount": 8,
+      "activeAbilities": [
+        "basic_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 5,
+      "name": "Sword Dummy",
+      "maxHp": 15,
+      "speed": 1,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 0,
+      "activeAbilities": [
+        "basic_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    }
+  ]
+}

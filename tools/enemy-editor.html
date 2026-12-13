@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karmic — Enemy Template Editor</title>
+<style>
+  :root {
+    --bg: #12151c;
+    --panel: #191e28;
+    --panel-2: #212836;
+    --border: #2e3748;
+    --text: #e6ebf5;
+    --muted: #93a1b8;
+    --accent: #6aa6ff;
+    --accent-2: #4f8cf0;
+    --danger: #e55c6c;
+    --ok: #4ec98f;
+    --warn: #f0b857;
+    --metal: #c7d0dd;
+    --wood: #5ec27a;
+    --water: #5aa9f5;
+    --fire: #f06a56;
+    --earth: #d6a45b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  header h1 {
+    font-size: 16px;
+    margin: 0;
+    letter-spacing: 0.3px;
+  }
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 11px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent-2); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--accent); }
+  button.danger { border-color: #6b2b34; color: #ff9da8; }
+  button.danger:hover { background: #4a1e25; border-color: var(--danger); }
+  button.small { padding: 3px 8px; font-size: 12px; }
+  input, select, textarea {
+    background: #10131a;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  .status-pill {
+    font-size: 12px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .status-pill.ok { color: var(--ok); border-color: #275843; }
+  .status-pill.warn { color: var(--warn); border-color: #634d22; }
+  .layout {
+    display: grid;
+    grid-template-columns: 260px 1fr 380px;
+    flex: 1;
+    min-height: 0;
+  }
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar-top {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .enemy-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .enemy-item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: var(--panel-2);
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .enemy-item:hover { border-color: var(--border); }
+  .enemy-item.active { border-color: var(--accent); background: #22304a; }
+  .enemy-item .meta { font-size: 11px; color: var(--muted); }
+  .main {
+    overflow-y: auto;
+    padding: 16px 20px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+  }
+  .preview-pane {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .preview-header {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .validation-box {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+  .validation-ok { color: var(--ok); }
+  .validation-err { color: #ff9da8; margin: 2px 0; }
+  #jsonPreview {
+    flex: 1;
+    width: 100%;
+    border: none;
+    border-radius: 0;
+    resize: none;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 12px;
+    background: #0d1016;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 14px;
+    color: #cfe0ff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .root-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .root-box .root-name { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; }
+  .root-box input { width: 100%; }
+  .tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .tag button { padding: 0 5px; border: none; background: transparent; color: var(--muted); font-size: 14px; }
+  .tag button:hover { color: var(--danger); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .placeholder-preview {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding-top: 4px;
+  }
+  .placeholder-box {
+    background: #ffffff;
+    color: #111;
+    border: 2px solid #888;
+    border-radius: 4px;
+    width: 110px;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px;
+    word-break: break-word;
+  }
+  .state-card, .rule-card, .trans-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rule-card, .trans-card { background: #171c26; }
+  details {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    background: #12161f;
+  }
+  details summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--muted);
+    user-select: none;
+  }
+  details[open] summary { margin-bottom: 8px; color: var(--text); }
+  .checkbox-row { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Karmic Enemy Template Editor</h1>
+    <span id="fileStatus" class="status-pill">Unsaved draft</span>
+    <span id="abilityStatus" class="status-pill">Abilities: starter (2)</span>
+  </div>
+  <div class="toolbar">
+    <button id="btnOpenEnemies">Open enemies.json</button>
+    <button id="btnOpenAbilities">Open abilities.json</button>
+    <button id="btnSave" class="primary">Save enemies.json</button>
+    <button id="btnDownload">Download JSON</button>
+    <button id="btnCopy">Copy JSON</button>
+    <input id="fileEnemiesFallback" type="file" accept=".json" class="hidden">
+    <input id="fileAbilitiesFallback" type="file" accept=".json" class="hidden">
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <input id="searchInput" type="text" placeholder="Filter enemies by name or ID...">
+      <div class="row">
+        <button id="btnNewEnemy" class="primary" style="flex:1">+ New Enemy</button>
+        <button id="btnDupEnemy">Duplicate</button>
+      </div>
+    </div>
+    <div id="enemyList" class="enemy-list"></div>
+  </aside>
+
+  <main id="editorMain" class="main"></main>
+
+  <section class="preview-pane">
+    <div class="preview-header">
+      <span>Live JSON &amp; Validation</span>
+      <span id="enemyCountBadge" class="muted"></span>
+    </div>
+    <div id="validationBox" class="validation-box"></div>
+    <textarea id="jsonPreview" readonly spellcheck="false"></textarea>
+  </section>
+</div>
+
+<script>
+const ELEMENTS = ["METAL", "WOOD", "WATER", "FIRE", "EARTH"];
+const ELEMENT_COLORS = {
+  METAL: "var(--metal)",
+  WOOD: "var(--wood)",
+  WATER: "var(--water)",
+  FIRE: "var(--fire)",
+  EARTH: "var(--earth)"
+};
+const TARGET_POLICIES = ["RANDOM", "PLAYER", "LOWEST_HP", "HIGHEST_HP", "SELF"];
+const SELECTION_MODES = ["PRIORITY", "WEIGHTED", "RANDOM"];
+const TRIGGERS = ["TURN_START", "AFTER_ACTION", "TURN_END"];
+
+let enemiesFileHandle = null;
+let abilityCatalog = [
+  { id: "basic_attack", name: "Basic Attack", type: "ACTIVE" },
+  { id: "double_attack", name: "Double Attack", type: "ACTIVE" }
+];
+
+let docRoot = {
+  _TODO: "Define enemy templates referenced by enemyID in data/pools/enemy_encounters_floor*.json.",
+  enemies: [
+    {
+      id: 1,
+      name: "Unlucky Fool",
+      maxHp: 20,
+      speed: 15,
+      spiritRoots: { METAL: 1, WOOD: 1, WATER: 1, FIRE: 1, EARTH: 1 },
+      baseQiDrawCount: 2,
+      activeAbilities: ["basic_attack"],
+      passiveAbilities: [],
+      ai: {}
+    },
+    {
+      id: 2,
+      name: "Wandering Swordsman",
+      maxHp: 15,
+      speed: 18,
+      spiritRoots: { METAL: 2, WOOD: 0, WATER: 0, FIRE: 2, EARTH: 0 },
+      baseQiDrawCount: 3,
+      activeAbilities: ["basic_attack", "double_attack"],
+      passiveAbilities: [],
+      ai: {}
+    }
+  ]
+};
+
+let selectedIndex = 0;
+
+function nextEnemyId() {
+  return docRoot.enemies.reduce((max, e) => Math.max(max, Number(e.id) || 0), 0) + 1;
+}
+
+function normalizeEnemy(e) {
+  const roots = {};
+  for (const el of ELEMENTS) {
+    roots[el] = Number(e.spiritRoots && e.spiritRoots[el]) || 0;
+  }
+  const out = {
+    id: Number(e.id) || 1,
+    name: e.name ?? "",
+    maxHp: Number(e.maxHp) || 1,
+    speed: Number(e.speed) || 0,
+    spiritRoots: roots,
+    baseQiDrawCount: Number(e.baseQiDrawCount) || 0,
+    activeAbilities: Array.isArray(e.activeAbilities) ? [...e.activeAbilities] : [],
+    passiveAbilities: Array.isArray(e.passiveAbilities) ? [...e.passiveAbilities] : []
+  };
+  if (e.sprite && e.sprite.trim()) out.sprite = e.sprite.trim();
+  if (e.portrait && e.portrait.trim()) out.portrait = e.portrait.trim();
+  out.ai = e.ai && typeof e.ai === "object" ? e.ai : {};
+  return out;
+}
+
+function cleanCondition(cond) {
+  if (!cond || typeof cond !== "object") return undefined;
+  const out = {};
+  const numKeys = ["selfHpPercentBelow", "selfHpPercentAbove", "targetHpPercentBelow"];
+  const intKeys = ["selfBlockBelow", "turnAtLeast", "turnMultipleOf", "livingAlliesAtLeast", "livingAlliesBelow", "maxUsesPerTurn", "maxUsesPerCombat", "cooldownTurns"];
+  const strKeys = ["selfMissingStatus", "targetMissingStatus"];
+  const boolKeys = ["selfHasNegativeStatus", "targetHasBlock"];
+  for (const k of numKeys) {
+    if (cond[k] !== "" && cond[k] !== null && cond[k] !== undefined && !Number.isNaN(Number(cond[k]))) {
+      out[k] = Number(cond[k]);
+    }
+  }
+  for (const k of intKeys) {
+    if (cond[k] !== "" && cond[k] !== null && cond[k] !== undefined && !Number.isNaN(parseInt(cond[k], 10))) {
+      out[k] = parseInt(cond[k], 10);
+    }
+  }
+  for (const k of strKeys) {
+    if (typeof cond[k] === "string" && cond[k].trim()) out[k] = cond[k].trim();
+  }
+  for (const k of boolKeys) {
+    if (typeof cond[k] === "boolean") out[k] = cond[k];
+  }
+  for (const sk of ["selfHasStatus", "targetHasStatus"]) {
+    const val = cond[sk];
+    if (typeof val === "string" && val.trim()) {
+      out[sk] = val.trim();
+    } else if (val && typeof val === "object" && val.id && val.id.trim()) {
+      const stacks = parseInt(val.minStacks, 10) || 1;
+      out[sk] = stacks > 1 ? { id: val.id.trim(), minStacks: stacks } : val.id.trim();
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function cleanRule(rule) {
+  const out = {};
+  if (Array.isArray(rule.combo)) {
+    out.combo = rule.combo.filter(Boolean);
+  } else {
+    out.ability = rule.ability || "";
+  }
+  const when = cleanCondition(rule.when);
+  if (when) out.when = when;
+  if (rule.weight && Number(rule.weight) !== 1) out.weight = parseInt(rule.weight, 10);
+  if (rule.target && rule.target !== "RANDOM") out.target = rule.target;
+  if (Array.isArray(rule.combo) && rule.requireFullQiUpfront === false) out.requireFullQiUpfront = false;
+  if (rule.reserveQi === true) out.reserveQi = true;
+  if (rule.maxConsecutive !== "" && rule.maxConsecutive !== null && rule.maxConsecutive !== undefined) {
+    const mc = parseInt(rule.maxConsecutive, 10);
+    if (!Number.isNaN(mc) && mc >= 1) out.maxConsecutive = mc;
+  }
+  return out;
+}
+
+function cleanTransition(tr) {
+  const out = {};
+  if (tr.trigger) out.trigger = tr.trigger;
+  if (tr.afterAbility && tr.afterAbility.trim()) out.afterAbility = tr.afterAbility.trim();
+  const when = cleanCondition(tr.when);
+  if (when) out.when = when;
+  out.to = tr.to || "";
+  return out;
+}
+
+function cleanState(st) {
+  const out = {};
+  if (st.mode) out.mode = st.mode;
+  out.rules = Array.isArray(st.rules) ? st.rules.map(cleanRule) : [];
+  if (Array.isArray(st.transitions) && st.transitions.length) {
+    out.transitions = st.transitions.map(cleanTransition);
+  }
+  return out;
+}
+
+function cleanAi(ai) {
+  if (!ai || typeof ai !== "object" || Object.keys(ai).length === 0) return {};
+  if (ai.states && typeof ai.states === "object") {
+    const states = {};
+    for (const [k, v] of Object.entries(ai.states)) {
+      states[k] = cleanState(v);
+    }
+    const out = {};
+    if (ai.initialState) out.initialState = ai.initialState;
+    out.states = states;
+    return out;
+  }
+  return cleanState(ai);
+}
+
+function buildExportObject() {
+  const out = {};
+  if (docRoot._TODO) out._TODO = docRoot._TODO;
+  out.enemies = docRoot.enemies.map(e => {
+    const clean = normalizeEnemy(e);
+    clean.ai = cleanAi(e.ai);
+    return clean;
+  });
+  return out;
+}
+
+function validateExport(exp) {
+  const errors = [];
+  const ids = new Set();
+  const activeCatalogIds = new Set(abilityCatalog.filter(a => a.type === "ACTIVE").map(a => a.id));
+  const passiveCatalogIds = new Set(abilityCatalog.filter(a => a.type === "PASSIVE").map(a => a.id));
+
+  exp.enemies.forEach((e, idx) => {
+    const prefix = `enemies[${idx}] (id=${e.id})`;
+    if (!Number.isInteger(e.id) || e.id < 1) errors.push(`${prefix}: id must be >= 1`);
+    else if (ids.has(e.id)) errors.push(`${prefix}: duplicate enemy id ${e.id}`);
+    else ids.add(e.id);
+    if (!e.name || !e.name.trim()) errors.push(`${prefix}: name is required`);
+    if (!Number.isInteger(e.maxHp) || e.maxHp < 1) errors.push(`${prefix}: maxHp must be >= 1`);
+    if (e.speed < 0) errors.push(`${prefix}: speed must be >= 0`);
+    if (!Number.isInteger(e.baseQiDrawCount) || e.baseQiDrawCount < 0) errors.push(`${prefix}: baseQiDrawCount must be >= 0`);
+
+    e.activeAbilities.forEach(aid => {
+      if (abilityCatalog.length && !activeCatalogIds.has(aid)) {
+        errors.push(`${prefix}: activeAbility '${aid}' not found in loaded ACTIVE abilities`);
+      }
+    });
+    e.passiveAbilities.forEach(aid => {
+      if (abilityCatalog.length && !passiveCatalogIds.has(aid)) {
+        errors.push(`${prefix}: passiveAbility '${aid}' not found in loaded PASSIVE abilities`);
+      }
+    });
+
+    const ownedActive = new Set(e.activeAbilities);
+    const validateState = (stateName, st, validStateNames) => {
+      (st.rules || []).forEach((r, ri) => {
+        if (r.combo) {
+          if (r.combo.length < 2) errors.push(`${prefix} ai.${stateName}.rules[${ri}]: combo needs at least 2 abilities`);
+          r.combo.forEach(cid => {
+            if (!ownedActive.has(cid)) errors.push(`${prefix} ai.${stateName}.rules[${ri}]: combo ability '${cid}' not in activeAbilities`);
+          });
+        } else if (!r.ability || !ownedActive.has(r.ability)) {
+          errors.push(`${prefix} ai.${stateName}.rules[${ri}]: ability '${r.ability || ""}' not in activeAbilities`);
+        }
+      });
+      (st.transitions || []).forEach((t, ti) => {
+        if (!t.to || (validStateNames && !validStateNames.has(t.to))) {
+          errors.push(`${prefix} ai.${stateName}.transitions[${ti}]: unknown target state '${t.to || ""}'`);
+        }
+        if (t.afterAbility && !ownedActive.has(t.afterAbility)) {
+          errors.push(`${prefix} ai.${stateName}.transitions[${ti}]: afterAbility '${t.afterAbility}' not in activeAbilities`);
+        }
+      });
+    };
+
+    if (e.ai && Object.keys(e.ai).length > 0) {
+      if (e.ai.states) {
+        const names = new Set(Object.keys(e.ai.states));
+        if (e.ai.initialState && !names.has(e.ai.initialState)) {
+          errors.push(`${prefix}: ai.initialState '${e.ai.initialState}' not in ai.states`);
+        }
+        for (const [sn, st] of Object.entries(e.ai.states)) {
+          validateState(sn, st, names);
+        }
+      } else {
+        validateState("default", e.ai, null);
+      }
+    }
+  });
+  return errors;
+}
+
+function refreshPreview() {
+  const exp = buildExportObject();
+  document.getElementById("jsonPreview").value = JSON.stringify(exp, null, 2) + "\n";
+  document.getElementById("enemyCountBadge").textContent = `${exp.enemies.length} enemy template(s)`;
+  const errors = validateExport(exp);
+  const box = document.getElementById("validationBox");
+  if (errors.length === 0) {
+    box.innerHTML = `<div class="validation-ok">✓ Valid — ready for EnemyTemplateLoader</div>`;
+  } else {
+    box.innerHTML = errors.map(err => `<div class="validation-err">✕ ${escapeHtml(err)}</div>`).join("");
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderSidebar() {
+  const q = document.getElementById("searchInput").value.trim().toLowerCase();
+  const list = document.getElementById("enemyList");
+  list.innerHTML = "";
+  docRoot.enemies.forEach((enemy, idx) => {
+    const label = `${enemy.id} ${enemy.name || ""}`.toLowerCase();
+    if (q && !label.includes(q)) return;
+    const item = document.createElement("div");
+    item.className = "enemy-item" + (idx === selectedIndex ? " active" : "");
+    const aiLabel = !enemy.ai || Object.keys(enemy.ai).length === 0
+      ? "Random AI"
+      : enemy.ai.states ? `${Object.keys(enemy.ai.states).length} states` : `${enemy.ai.mode || "RANDOM"}`;
+    item.innerHTML = `
+      <div>
+        <div><strong>#${enemy.id}</strong> ${escapeHtml(enemy.name || "(unnamed)")}</div>
+        <div class="meta">HP ${enemy.maxHp} · SPD ${enemy.speed} · Qi ${enemy.baseQiDrawCount} · ${escapeHtml(aiLabel)}</div>
+      </div>
+    `;
+    item.onclick = () => { selectedIndex = idx; renderAll(); };
+    list.appendChild(item);
+  });
+}
+
+function getAiKind(ai) {
+  if (!ai || Object.keys(ai).length === 0) return "empty";
+  if (ai.states) return "multi";
+  return "single";
+}
+
+function renderConditionEditor(condObj, onChange) {
+  const c = condObj || {};
+  const details = document.createElement("details");
+  const activeCount = Object.keys(cleanCondition(c) || {}).length;
+  const summary = document.createElement("summary");
+  summary.textContent = activeCount > 0 ? `when conditions (${activeCount} active)` : "when conditions (optional)";
+  details.appendChild(summary);
+
+  const grid = document.createElement("div");
+  grid.className = "grid-3";
+
+  const addNum = (key, label, step = "1") => {
+    const f = document.createElement("div");
+    f.className = "field";
+    f.innerHTML = `<label>${label}</label><input type="number" step="${step}" value="${c[key] ?? ""}">`;
+    f.querySelector("input").oninput = e => {
+      c[key] = e.target.value;
+      onChange(c);
+      summary.textContent = (() => {
+        const n = Object.keys(cleanCondition(c) || {}).length;
+        return n > 0 ? `when conditions (${n} active)` : "when conditions (optional)";
+      })();
+    };
+    grid.appendChild(f);
+  };
+
+  const addText = (key, label) => {
+    const f = document.createElement("div");
+    f.className = "field";
+    f.innerHTML = `<label>${label}</label><input type="text" value="${escapeHtml(c[key] ?? "")}">`;
+    f.querySelector("input").oninput = e => {
+      c[key] = e.target.value;
+      onChange(c);
+    };
+    grid.appendChild(f);
+  };
+
+  const addTriBool = (key, label) => {
+    const f = document.createElement("div");
+    f.className = "field";
+    const cur = c[key] === true ? "true" : c[key] === false ? "false" : "";
+    f.innerHTML = `
+      <label>${label}</label>
+      <select>
+        <option value="" ${cur === "" ? "selected" : ""}>(any)</option>
+        <option value="true" ${cur === "true" ? "selected" : ""}>true</option>
+        <option value="false" ${cur === "false" ? "selected" : ""}>false</option>
+      </select>`;
+    f.querySelector("select").onchange = e => {
+      c[key] = e.target.value === "" ? undefined : e.target.value === "true";
+      onChange(c);
+    };
+    grid.appendChild(f);
+  };
+
+  const addStatus = (key, label) => {
+    const existing = typeof c[key] === "string"
+      ? { id: c[key], minStacks: 1 }
+      : (c[key] && typeof c[key] === "object" ? c[key] : { id: "", minStacks: 1 });
+    const f = document.createElement("div");
+    f.className = "field";
+    f.innerHTML = `
+      <label>${label} (id / minStacks)</label>
+      <div class="row">
+        <input type="text" placeholder="status id" style="flex:1;min-width:80px" value="${escapeHtml(existing.id || "")}">
+        <input type="number" min="1" style="width:62px" value="${existing.minStacks || 1}">
+      </div>`;
+    const [idInp, stInp] = f.querySelectorAll("input");
+    const update = () => {
+      c[key] = idInp.value.trim() ? { id: idInp.value.trim(), minStacks: parseInt(stInp.value, 10) || 1 } : undefined;
+      onChange(c);
+    };
+    idInp.oninput = update;
+    stInp.oninput = update;
+    grid.appendChild(f);
+  };
+
+  addNum("selfHpPercentBelow", "selfHpPercentBelow (%)", "any");
+  addNum("selfHpPercentAbove", "selfHpPercentAbove (%)", "any");
+  addNum("selfBlockBelow", "selfBlockBelow");
+  addStatus("selfHasStatus", "selfHasStatus");
+  addText("selfMissingStatus", "selfMissingStatus");
+  addTriBool("selfHasNegativeStatus", "selfHasNegativeStatus");
+
+  addNum("targetHpPercentBelow", "targetHpPercentBelow (%)", "any");
+  addStatus("targetHasStatus", "targetHasStatus");
+  addText("targetMissingStatus", "targetMissingStatus");
+  addTriBool("targetHasBlock", "targetHasBlock");
+
+  addNum("turnAtLeast", "turnAtLeast");
+  addNum("turnMultipleOf", "turnMultipleOf");
+  addNum("livingAlliesAtLeast", "livingAlliesAtLeast");
+  addNum("livingAlliesBelow", "livingAlliesBelow");
+  addNum("maxUsesPerTurn", "maxUsesPerTurn");
+  addNum("maxUsesPerCombat", "maxUsesPerCombat");
+  addNum("cooldownTurns", "cooldownTurns");
+
+  details.appendChild(grid);
+  return details;
+}
+
+function renderStateEditor(enemy, stateObj, stateNames, isMulti, stateName) {
+  const wrap = document.createElement("div");
+  wrap.className = "state-card";
+
+  const head = document.createElement("div");
+  head.className = "row";
+  head.style.justifyContent = "space-between";
+  if (isMulti) {
+    head.innerHTML = `
+      <div class="row">
+        <strong>State:</strong>
+        <input type="text" class="state-name-input" value="${escapeHtml(stateName)}" style="width:150px">
+        <label class="muted">Mode</label>
+        <select class="state-mode-select">
+          ${SELECTION_MODES.map(m => `<option value="${m}" ${(stateObj.mode || "RANDOM").toUpperCase() === m ? "selected" : ""}>${m}</option>`).join("")}
+        </select>
+      </div>
+      <button class="danger small btn-del-state">Delete State</button>
+    `;
+    head.querySelector(".state-name-input").onchange = e => {
+      const next = e.target.value.trim();
+      if (!next || next === stateName || enemy.ai.states[next]) { e.target.value = stateName; return; }
+      const rebuilt = {};
+      for (const [k, v] of Object.entries(enemy.ai.states)) {
+        rebuilt[k === stateName ? next : k] = v;
+      }
+      enemy.ai.states = rebuilt;
+      if (enemy.ai.initialState === stateName) enemy.ai.initialState = next;
+      for (const st of Object.values(enemy.ai.states)) {
+        (st.transitions || []).forEach(t => { if (t.to === stateName) t.to = next; });
+      }
+      renderAll();
+    };
+    head.querySelector(".btn-del-state").onclick = () => {
+      if (Object.keys(enemy.ai.states).length <= 1) return;
+      delete enemy.ai.states[stateName];
+      if (enemy.ai.initialState === stateName) enemy.ai.initialState = Object.keys(enemy.ai.states)[0];
+      renderAll();
+    };
+  } else {
+    head.innerHTML = `
+      <div class="row">
+        <label class="muted">Selection Mode</label>
+        <select class="state-mode-select">
+          ${SELECTION_MODES.map(m => `<option value="${m}" ${(stateObj.mode || "RANDOM").toUpperCase() === m ? "selected" : ""}>${m}</option>`).join("")}
+        </select>
+      </div>
+    `;
+  }
+  head.querySelector(".state-mode-select").onchange = e => {
+    stateObj.mode = e.target.value;
+    refreshPreview();
+  };
+  wrap.appendChild(head);
+
+  // Rules
+  if (!Array.isArray(stateObj.rules)) stateObj.rules = [];
+  const rulesHeader = document.createElement("div");
+  rulesHeader.className = "row";
+  rulesHeader.style.justifyContent = "space-between";
+  rulesHeader.innerHTML = `
+    <span class="muted"><strong>Rules (${stateObj.rules.length})</strong> — evaluated top-to-bottom in PRIORITY mode</span>
+    <div class="row">
+      <button class="small btn-add-ability">+ Ability Rule</button>
+      <button class="small btn-add-combo">+ Combo Rule</button>
+    </div>
+  `;
+  const defaultAbility = enemy.activeAbilities[0] || "";
+  rulesHeader.querySelector(".btn-add-ability").onclick = () => {
+    stateObj.rules.push({ ability: defaultAbility, target: "PLAYER", weight: 1, when: {} });
+    renderAll();
+  };
+  rulesHeader.querySelector(".btn-add-combo").onclick = () => {
+    const second = enemy.activeAbilities[1] || defaultAbility;
+    stateObj.rules.push({
+      combo: [defaultAbility, second],
+      target: "PLAYER",
+      weight: 1,
+      requireFullQiUpfront: true,
+      reserveQi: false,
+      when: {}
+    });
+    renderAll();
+  };
+  wrap.appendChild(rulesHeader);
+
+  stateObj.rules.forEach((rule, rIdx) => {
+    const rc = document.createElement("div");
+    rc.className = "rule-card";
+    const isCombo = Array.isArray(rule.combo);
+
+    const top = document.createElement("div");
+    top.className = "row";
+    top.style.justifyContent = "space-between";
+    top.innerHTML = `
+      <strong>${isCombo ? `Combo Rule #${rIdx + 1}` : `Ability Rule #${rIdx + 1}`}</strong>
+      <div class="row">
+        <button class="small btn-up" ${rIdx === 0 ? "disabled" : ""}>↑</button>
+        <button class="small btn-down" ${rIdx === stateObj.rules.length - 1 ? "disabled" : ""}>↓</button>
+        <button class="small danger btn-del">Remove</button>
+      </div>
+    `;
+    top.querySelector(".btn-up").onclick = () => {
+      [stateObj.rules[rIdx - 1], stateObj.rules[rIdx]] = [stateObj.rules[rIdx], stateObj.rules[rIdx - 1]];
+      renderAll();
+    };
+    top.querySelector(".btn-down").onclick = () => {
+      [stateObj.rules[rIdx + 1], stateObj.rules[rIdx]] = [stateObj.rules[rIdx], stateObj.rules[rIdx + 1]];
+      renderAll();
+    };
+    top.querySelector(".btn-del").onclick = () => {
+      stateObj.rules.splice(rIdx, 1);
+      renderAll();
+    };
+    rc.appendChild(top);
+
+    const makeAbilitySelect = (currentVal, onPick) => {
+      const sel = document.createElement("select");
+      const opts = new Set(enemy.activeAbilities);
+      if (currentVal) opts.add(currentVal);
+      if (opts.size === 0) {
+        const o = document.createElement("option");
+        o.value = "";
+        o.textContent = "(add activeAbilities first)";
+        sel.appendChild(o);
+      } else {
+        for (const aid of opts) {
+          const o = document.createElement("option");
+          o.value = aid;
+          o.textContent = aid;
+          if (aid === currentVal) o.selected = true;
+          sel.appendChild(o);
+        }
+      }
+      sel.onchange = e => { onPick(e.target.value); refreshPreview(); };
+      return sel;
+    };
+
+    if (isCombo) {
+      const stepsRow = document.createElement("div");
+      stepsRow.className = "row";
+      rule.combo.forEach((stepId, sIdx) => {
+        if (sIdx > 0) {
+          const arrow = document.createElement("span");
+          arrow.textContent = "→";
+          arrow.className = "muted";
+          stepsRow.appendChild(arrow);
+        }
+        stepsRow.appendChild(makeAbilitySelect(stepId, val => { rule.combo[sIdx] = val; }));
+        if (rule.combo.length > 2) {
+          const rm = document.createElement("button");
+          rm.className = "small danger";
+          rm.textContent = "×";
+          rm.onclick = () => { rule.combo.splice(sIdx, 1); renderAll(); };
+          stepsRow.appendChild(rm);
+        }
+      });
+      const addStep = document.createElement("button");
+      addStep.className = "small";
+      addStep.textContent = "+ Step";
+      addStep.onclick = () => { rule.combo.push(defaultAbility); renderAll(); };
+      stepsRow.appendChild(addStep);
+      rc.appendChild(stepsRow);
+    } else {
+      const abRow = document.createElement("div");
+      abRow.className = "row";
+      abRow.innerHTML = `<label class="muted">Ability</label>`;
+      abRow.appendChild(makeAbilitySelect(rule.ability || "", val => { rule.ability = val; }));
+      rc.appendChild(abRow);
+    }
+
+    const optsRow = document.createElement("div");
+    optsRow.className = "row";
+    optsRow.innerHTML = `
+      <label class="muted">Target</label>
+      <select class="r-target">
+        ${TARGET_POLICIES.map(tp => `<option value="${tp}" ${(rule.target || "RANDOM").toUpperCase() === tp ? "selected" : ""}>${tp}</option>`).join("")}
+      </select>
+      <label class="muted">Weight</label>
+      <input type="number" min="1" class="r-weight" style="width:64px" value="${rule.weight || 1}">
+      <label class="muted">Max Consec.</label>
+      <input type="number" min="1" class="r-consec" style="width:64px" placeholder="—" value="${rule.maxConsecutive ?? ""}">
+      <label class="checkbox-row"><input type="checkbox" class="r-reserve" ${rule.reserveQi ? "checked" : ""}> reserveQi</label>
+      ${isCombo ? `<label class="checkbox-row"><input type="checkbox" class="r-upfront" ${rule.requireFullQiUpfront !== false ? "checked" : ""}> requireFullQiUpfront</label>` : ""}
+    `;
+    optsRow.querySelector(".r-target").onchange = e => { rule.target = e.target.value; refreshPreview(); };
+    optsRow.querySelector(".r-weight").oninput = e => { rule.weight = parseInt(e.target.value, 10) || 1; refreshPreview(); };
+    optsRow.querySelector(".r-consec").oninput = e => { rule.maxConsecutive = e.target.value; refreshPreview(); };
+    optsRow.querySelector(".r-reserve").onchange = e => { rule.reserveQi = e.target.checked; refreshPreview(); };
+    if (isCombo) {
+      optsRow.querySelector(".r-upfront").onchange = e => { rule.requireFullQiUpfront = e.target.checked; refreshPreview(); };
+    }
+    rc.appendChild(optsRow);
+
+    if (!rule.when) rule.when = {};
+    rc.appendChild(renderConditionEditor(rule.when, updated => { rule.when = updated; refreshPreview(); }));
+    wrap.appendChild(rc);
+  });
+
+  // Transitions (Multi-state)
+  if (isMulti) {
+    if (!Array.isArray(stateObj.transitions)) stateObj.transitions = [];
+    const th = document.createElement("div");
+    th.className = "row";
+    th.style.justifyContent = "space-between";
+    th.innerHTML = `
+      <span class="muted"><strong>Transitions (${stateObj.transitions.length})</strong></span>
+      <button class="small btn-add-trans">+ Add Transition</button>
+    `;
+    th.querySelector(".btn-add-trans").onclick = () => {
+      stateObj.transitions.push({ trigger: "TURN_END", to: stateNames[0] || stateName, when: {} });
+      renderAll();
+    };
+    wrap.appendChild(th);
+
+    stateObj.transitions.forEach((tr, tIdx) => {
+      const tc = document.createElement("div");
+      tc.className = "trans-card";
+      const trow = document.createElement("div");
+      trow.className = "row";
+      trow.innerHTML = `
+        <label class="muted">Trigger</label>
+        <select class="t-trig">
+          ${TRIGGERS.map(g => `<option value="${g}" ${(tr.trigger || "TURN_END").toUpperCase() === g ? "selected" : ""}>${g}</option>`).join("")}
+        </select>
+        <label class="muted">afterAbility</label>
+        <select class="t-ab">
+          <option value="">(any)</option>
+          ${enemy.activeAbilities.map(a => `<option value="${escapeHtml(a)}" ${tr.afterAbility === a ? "selected" : ""}>${escapeHtml(a)}</option>`).join("")}
+        </select>
+        <label class="muted">→ To</label>
+        <select class="t-to">
+          ${stateNames.map(sn => `<option value="${escapeHtml(sn)}" ${tr.to === sn ? "selected" : ""}>${escapeHtml(sn)}</option>`).join("")}
+        </select>
+        <button class="small danger t-del">Remove</button>
+      `;
+      trow.querySelector(".t-trig").onchange = e => { tr.trigger = e.target.value; refreshPreview(); };
+      trow.querySelector(".t-ab").onchange = e => { tr.afterAbility = e.target.value || undefined; refreshPreview(); };
+      trow.querySelector(".t-to").onchange = e => { tr.to = e.target.value; refreshPreview(); };
+      trow.querySelector(".t-del").onclick = () => { stateObj.transitions.splice(tIdx, 1); renderAll(); };
+      tc.appendChild(trow);
+      if (!tr.when) tr.when = {};
+      tc.appendChild(renderConditionEditor(tr.when, updated => { tr.when = updated; refreshPreview(); }));
+      wrap.appendChild(tc);
+    });
+  }
+
+  return wrap;
+}
+
+function renderMain() {
+  const main = document.getElementById("editorMain");
+  main.innerHTML = "";
+  if (docRoot.enemies.length === 0) {
+    main.innerHTML = `<div class="card"><p class="muted">No enemies yet. Click <strong>+ New Enemy</strong> to create one.</p></div>`;
+    return;
+  }
+  if (selectedIndex >= docRoot.enemies.length) selectedIndex = docRoot.enemies.length - 1;
+  const enemy = docRoot.enemies[selectedIndex];
+  if (!enemy.spiritRoots) enemy.spiritRoots = { METAL: 0, WOOD: 0, WATER: 0, FIRE: 0, EARTH: 0 };
+  if (!enemy.activeAbilities) enemy.activeAbilities = [];
+  if (!enemy.passiveAbilities) enemy.passiveAbilities = [];
+  if (!enemy.ai) enemy.ai = {};
+
+  // 1. Core Stats & Asset Keys
+  const core = document.createElement("div");
+  core.className = "card";
+  core.innerHTML = `
+    <h2>
+      <span>Core Stats &amp; Optional Asset Keys</span>
+      <button id="btnDeleteEnemy" class="danger small">Delete Enemy</button>
+    </h2>
+    <div class="grid-3">
+      <div class="field"><label>ID (positive int)</label><input id="fId" type="number" min="1" value="${enemy.id}"></div>
+      <div class="field"><label>Name</label><input id="fName" type="text" value="${escapeHtml(enemy.name || "")}"></div>
+      <div class="field"><label>Max HP</label><input id="fHp" type="number" min="1" value="${enemy.maxHp}"></div>
+      <div class="field"><label>Speed</label><input id="fSpeed" type="number" min="0" step="any" value="${enemy.speed}"></div>
+      <div class="field"><label>Base Qi Draw Count</label><input id="fQi" type="number" min="0" value="${enemy.baseQiDrawCount}"></div>
+      <div class="field"></div>
+      <div class="field"><label>Sprite Key (optional)</label><input id="fSprite" type="text" placeholder="e.g. enemy_swordsman" value="${escapeHtml(enemy.sprite || "")}"></div>
+      <div class="field"><label>Portrait Key (optional; falls back to sprite)</label><input id="fPortrait" type="text" placeholder="e.g. portrait_swordsman" value="${escapeHtml(enemy.portrait || "")}"></div>
+      <div class="placeholder-preview">
+        <div id="pvSprite" class="placeholder-box"></div>
+        <div id="pvPortrait" class="placeholder-box"></div>
+      </div>
+    </div>
+  `;
+  const updatePlaceholders = () => {
+    core.querySelector("#pvSprite").textContent = enemy.sprite || enemy.name || `enemy_${enemy.id}`;
+    core.querySelector("#pvPortrait").textContent = enemy.portrait || enemy.sprite || enemy.name || `enemy_${enemy.id}`;
+  };
+  updatePlaceholders();
+
+  core.querySelector("#fId").oninput = e => { enemy.id = parseInt(e.target.value, 10) || 1; renderSidebar(); updatePlaceholders(); refreshPreview(); };
+  core.querySelector("#fName").oninput = e => { enemy.name = e.target.value; renderSidebar(); updatePlaceholders(); refreshPreview(); };
+  core.querySelector("#fHp").oninput = e => { enemy.maxHp = parseInt(e.target.value, 10) || 1; renderSidebar(); refreshPreview(); };
+  core.querySelector("#fSpeed").oninput = e => { enemy.speed = Number(e.target.value) || 0; renderSidebar(); refreshPreview(); };
+  core.querySelector("#fQi").oninput = e => { enemy.baseQiDrawCount = parseInt(e.target.value, 10) || 0; renderSidebar(); refreshPreview(); };
+  core.querySelector("#fSprite").oninput = e => { enemy.sprite = e.target.value; updatePlaceholders(); refreshPreview(); };
+  core.querySelector("#fPortrait").oninput = e => { enemy.portrait = e.target.value; updatePlaceholders(); refreshPreview(); };
+  core.querySelector("#btnDeleteEnemy").onclick = () => {
+    docRoot.enemies.splice(selectedIndex, 1);
+    selectedIndex = Math.max(0, selectedIndex - 1);
+    renderAll();
+  };
+  main.appendChild(core);
+
+  // 2. Spirit Roots
+  const rootsCard = document.createElement("div");
+  rootsCard.className = "card";
+  rootsCard.innerHTML = `<h2><span>Spirit Roots (Wu Xing Qi Draw Weights)</span><span id="rootSummary" class="muted"></span></h2>`;
+  const rootsGrid = document.createElement("div");
+  rootsGrid.className = "grid-5";
+
+  const updateRootPct = () => {
+    const total = ELEMENTS.reduce((s, el) => s + (Number(enemy.spiritRoots[el]) || 0), 0);
+    rootsCard.querySelector("#rootSummary").textContent = total === 0 ? "All 0 → Uniform 20% each" : `Total Weight: ${total}`;
+    ELEMENTS.forEach(el => {
+      const pct = total === 0 ? 20 : Math.round(((Number(enemy.spiritRoots[el]) || 0) / total) * 100);
+      const span = rootsGrid.querySelector(`[data-pct="${el}"]`);
+      if (span) span.textContent = `${pct}%`;
+    });
+  };
+
+  ELEMENTS.forEach(el => {
+    const box = document.createElement("div");
+    box.className = "root-box";
+    box.innerHTML = `
+      <div class="root-name" style="color:${ELEMENT_COLORS[el]}">
+        <span>${el}</span>
+        <span data-pct="${el}"></span>
+      </div>
+      <input type="number" min="0" value="${Number(enemy.spiritRoots[el]) || 0}">
+    `;
+    box.querySelector("input").oninput = e => {
+      enemy.spiritRoots[el] = Math.max(0, parseInt(e.target.value, 10) || 0);
+      updateRootPct();
+      refreshPreview();
+    };
+    rootsGrid.appendChild(box);
+  });
+  rootsCard.appendChild(rootsGrid);
+  updateRootPct();
+  main.appendChild(rootsCard);
+
+  // 3. Abilities
+  const abCard = document.createElement("div");
+  abCard.className = "card";
+  abCard.innerHTML = `<h2><span>Abilities</span></h2>`;
+  const renderAbilityPicker = (label, listKey, typeFilter) => {
+    const block = document.createElement("div");
+    block.className = "field";
+    block.innerHTML = `<label>${label}</label>`;
+    const tags = document.createElement("div");
+    tags.className = "tag-list";
+    enemy[listKey].forEach((aid, i) => {
+      const t = document.createElement("span");
+      t.className = "tag";
+      t.innerHTML = `${escapeHtml(aid)} <button title="Remove">×</button>`;
+      t.querySelector("button").onclick = () => { enemy[listKey].splice(i, 1); renderAll(); };
+      tags.appendChild(t);
+    });
+    if (enemy[listKey].length === 0) {
+      tags.innerHTML = `<span class="muted">(none)</span>`;
+    }
+    block.appendChild(tags);
+
+    const addRow = document.createElement("div");
+    addRow.className = "row";
+    addRow.style.marginTop = "6px";
+    const matching = abilityCatalog.filter(a => a.type === typeFilter);
+    const sel = document.createElement("select");
+    matching.forEach(a => {
+      const o = document.createElement("option");
+      o.value = a.id;
+      o.textContent = `${a.id} — ${a.name}`;
+      sel.appendChild(o);
+    });
+    const customInp = document.createElement("input");
+    customInp.type = "text";
+    customInp.placeholder = "or type custom ability ID";
+    const addBtn = document.createElement("button");
+    addBtn.className = "small";
+    addBtn.textContent = "+ Add";
+    addBtn.onclick = () => {
+      const id = customInp.value.trim() || sel.value;
+      if (!id) return;
+      enemy[listKey].push(id);
+      customInp.value = "";
+      renderAll();
+    };
+    if (matching.length) addRow.appendChild(sel);
+    addRow.appendChild(customInp);
+    addRow.appendChild(addBtn);
+    block.appendChild(addRow);
+    return block;
+  };
+  abCard.appendChild(renderAbilityPicker("Active Abilities", "activeAbilities", "ACTIVE"));
+  abCard.appendChild(renderAbilityPicker("Passive Abilities", "passiveAbilities", "PASSIVE"));
+  main.appendChild(abCard);
+
+  // 4. AI Builder
+  const aiCard = document.createElement("div");
+  aiCard.className = "card";
+  const aiKind = getAiKind(enemy.ai);
+  aiCard.innerHTML = `
+    <h2>
+      <span>Enemy AI</span>
+      <select id="aiKindSelect">
+        <option value="empty" ${aiKind === "empty" ? "selected" : ""}>Empty (Baseline Random)</option>
+        <option value="single" ${aiKind === "single" ? "selected" : ""}>Single State (Priority / Weighted / Combos)</option>
+        <option value="multi" ${aiKind === "multi" ? "selected" : ""}>Multi-State Machine</option>
+      </select>
+    </h2>
+  `;
+  aiCard.querySelector("#aiKindSelect").onchange = e => {
+    const next = e.target.value;
+    if (next === "empty") {
+      enemy.ai = {};
+    } else if (next === "single") {
+      enemy.ai = { mode: "PRIORITY", rules: [] };
+    } else {
+      const existingRules = Array.isArray(enemy.ai.rules) ? enemy.ai.rules : [];
+      enemy.ai = {
+        initialState: "normal",
+        states: {
+          normal: { mode: enemy.ai.mode || "PRIORITY", rules: existingRules, transitions: [] }
+        }
+      };
+    }
+    renderAll();
+  };
+
+  if (aiKind === "empty") {
+    const p = document.createElement("div");
+    p.className = "muted";
+    p.textContent = "Empty {} — enemy uses baseline random selection of affordable, legal abilities.";
+    aiCard.appendChild(p);
+  } else if (aiKind === "single") {
+    aiCard.appendChild(renderStateEditor(enemy, enemy.ai, [], false, "default"));
+  } else {
+    const stateNames = Object.keys(enemy.ai.states);
+    const topBar = document.createElement("div");
+    topBar.className = "row";
+    topBar.style.justifyContent = "space-between";
+    topBar.innerHTML = `
+      <div class="row">
+        <label class="muted">Initial State</label>
+        <select id="fInitialState">
+          ${stateNames.map(sn => `<option value="${escapeHtml(sn)}" ${enemy.ai.initialState === sn ? "selected" : ""}>${escapeHtml(sn)}</option>`).join("")}
+        </select>
+      </div>
+      <div class="row">
+        <input id="newStateName" type="text" placeholder="new state name" style="width:140px">
+        <button id="btnAddState" class="small">+ Add State</button>
+      </div>
+    `;
+    topBar.querySelector("#fInitialState").onchange = e => { enemy.ai.initialState = e.target.value; refreshPreview(); };
+    topBar.querySelector("#btnAddState").onclick = () => {
+      const name = topBar.querySelector("#newStateName").value.trim() || `state_${stateNames.length + 1}`;
+      if (enemy.ai.states[name]) return;
+      enemy.ai.states[name] = { mode: "PRIORITY", rules: [], transitions: [] };
+      renderAll();
+    };
+    aiCard.appendChild(topBar);
+    for (const sn of stateNames) {
+      aiCard.appendChild(renderStateEditor(enemy, enemy.ai.states[sn], stateNames, true, sn));
+    }
+  }
+  main.appendChild(aiCard);
+}
+
+function renderAll() {
+  renderSidebar();
+  renderMain();
+  refreshPreview();
+}
+
+function setFileStatus(text, cls = "") {
+  const el = document.getElementById("fileStatus");
+  el.textContent = text;
+  el.className = "status-pill" + (cls ? " " + cls : "");
+}
+
+function loadEnemiesText(text, label) {
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || !Array.isArray(parsed.enemies)) {
+      alert("Invalid enemies.json: expected root object with an 'enemies' array.");
+      return;
+    }
+    docRoot = {
+      _TODO: parsed._TODO,
+      enemies: parsed.enemies.map(normalizeEnemy)
+    };
+    selectedIndex = 0;
+    setFileStatus(`Loaded: ${label}`, "ok");
+    renderAll();
+  } catch (err) {
+    alert("Failed to parse JSON: " + err.message);
+  }
+}
+
+function loadAbilitiesText(text, label) {
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || !Array.isArray(parsed.abilities)) {
+      alert("Invalid abilities.json: expected root object with an 'abilities' array.");
+      return;
+    }
+    abilityCatalog = parsed.abilities.map(a => ({
+      id: a.id,
+      name: a.name || a.id,
+      type: (a.type || "ACTIVE").toUpperCase()
+    }));
+    const el = document.getElementById("abilityStatus");
+    el.textContent = `Abilities: ${label} (${abilityCatalog.length})`;
+    el.className = "status-pill ok";
+    renderAll();
+  } catch (err) {
+    alert("Failed to parse abilities.json: " + err.message);
+  }
+}
+
+document.getElementById("btnOpenEnemies").onclick = async () => {
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        types: [{ description: "JSON Files", accept: { "application/json": [".json"] } }]
+      });
+      enemiesFileHandle = handle;
+      const file = await handle.getFile();
+      loadEnemiesText(await file.text(), file.name);
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  document.getElementById("fileEnemiesFallback").click();
+};
+
+document.getElementById("fileEnemiesFallback").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  enemiesFileHandle = null;
+  loadEnemiesText(await file.text(), file.name);
+  e.target.value = "";
+};
+
+document.getElementById("btnOpenAbilities").onclick = async () => {
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        types: [{ description: "JSON Files", accept: { "application/json": [".json"] } }]
+      });
+      const file = await handle.getFile();
+      loadAbilitiesText(await file.text(), file.name);
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  document.getElementById("fileAbilitiesFallback").click();
+};
+
+document.getElementById("fileAbilitiesFallback").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  loadAbilitiesText(await file.text(), file.name);
+  e.target.value = "";
+};
+
+function downloadJson() {
+  const text = JSON.stringify(buildExportObject(), null, 2) + "\n";
+  const blob = new Blob([text], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "enemies.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  setFileStatus("Downloaded enemies.json", "ok");
+}
+
+document.getElementById("btnSave").onclick = async () => {
+  const text = JSON.stringify(buildExportObject(), null, 2) + "\n";
+  if (enemiesFileHandle && enemiesFileHandle.createWritable) {
+    try {
+      const writable = await enemiesFileHandle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      setFileStatus(`Saved to ${enemiesFileHandle.name}`, "ok");
+      return;
+    } catch (err) {
+      alert("Direct save failed (" + err.message + "); falling back to download.");
+    }
+  }
+  downloadJson();
+};
+
+document.getElementById("btnDownload").onclick = downloadJson;
+
+document.getElementById("btnCopy").onclick = async () => {
+  const text = JSON.stringify(buildExportObject(), null, 2) + "\n";
+  await navigator.clipboard.writeText(text);
+  setFileStatus("Copied JSON to clipboard", "ok");
+};
+
+document.getElementById("searchInput").oninput = renderSidebar;
+
+document.getElementById("btnNewEnemy").onclick = () => {
+  docRoot.enemies.push({
+    id: nextEnemyId(),
+    name: "New Enemy",
+    maxHp: 20,
+    speed: 15,
+    spiritRoots: { METAL: 1, WOOD: 1, WATER: 1, FIRE: 1, EARTH: 1 },
+    baseQiDrawCount: 2,
+    activeAbilities: abilityCatalog.filter(a => a.type === "ACTIVE").slice(0, 1).map(a => a.id),
+    passiveAbilities: [],
+    ai: {}
+  });
+  selectedIndex = docRoot.enemies.length - 1;
+  renderAll();
+};
+
+document.getElementById("btnDupEnemy").onclick = () => {
+  if (!docRoot.enemies.length) return;
+  const copy = JSON.parse(JSON.stringify(docRoot.enemies[selectedIndex]));
+  copy.id = nextEnemyId();
+  copy.name = (copy.name || "Enemy") + " Copy";
+  docRoot.enemies.push(copy);
+  selectedIndex = docRoot.enemies.length - 1;
+  renderAll();
+};
+
+renderAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+{
+  "abilities": [
+    {
+      "id": "basic_attack",
+      "name": "Basic Attack",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "id": "double_attack",
+      "name": "Double Attack",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 1
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 3
+        },
+        {
+          "id": "attack",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "id": "basic_fire",
+      "name": "Fire Spike",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 1,
+          "element": "fire"
+        }
+      ],
+      "targetingRules": [],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 6
+        }
+      ]
+    },
+    {
+      "id": "basic_water",
+      "name": "Water Burst",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 1,
+          "element": "water"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 6
+        }
+      ]
+    },
+    {
+      "id": "basic_metal",
+      "name": "Iron Spike",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 1,
+          "element": "metal"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 6
+        }
+      ]
+    },
+    {
+      "id": "basic_wood",
+      "name": "Wood Spike",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 1,
+          "element": "wood"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 6
+        }
+      ]
+    },
+    {
+      "id": "Earth Spike",
+      "name": "Earth Spike",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 1,
+          "element": "earth"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 6
+        }
+      ]
+    },
+    {
+      "id": "element_three",
+      "name": "Trinity Strike",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 2
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 2
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 2
+        }
+      ],
+      "targetingRules": [
+        "ALL_ENEMIES"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 9
+        },
+        {
+          "id": "attack",
+          "amount": 9
+        },
+        {
+          "id": "attack",
+          "amount": 9
+        }
+      ]
+    },
+    {
+      "id": "element_five",
+      "name": "Quintessential",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 3
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 3
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 5
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 3
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 3
+        }
+      ],
+      "targetingRules": [
+        "ALL_ENEMIES"
+      ],
+      "effects": [
+        {
+          "id": "draw_qi",
+          "amount": 5
+        },
+        {
+          "id": "attack",
+          "amount": 12
+        },
+        {
+          "id": "attack",
+          "amount": 12
+        },
+        {
+          "id": "attack",
+          "amount": 12
+        },
+        {
+          "id": "attack",
+          "amount": 12
+        },
+        {
+          "id": "attack",
+          "amount": 12
+        }
+      ]
+    },
+    {
+      "id": "sword_basic",
+      "name": "Sword Strike",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "id": "sword_block",
+      "name": "Sword Block",
+      "type": "ACTIVE",
+      "cost": [],
+      "targetingRules": [],
+      "effects": [
+        {
+          "id": "apply_lingering",
+          "lingeringId": "next_attack_damage",
+          "stacks": 2
+        }
+      ],
+      "bonusEffects": {
+        "previousAbilityId": "sword_basic",
+        "effects": [
+          {
+            "id": "apply_lingering",
+            "lingeringId": "next_attack_damage",
+            "stacks": 2
+          }
+        ]
+      }
+    }
+  ]
+}
