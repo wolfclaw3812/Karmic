@@ -19,6 +19,7 @@ public final class CombatEvents {
     public static final String ON_TURN_START = "ON_TURN_START";
     public static final String ON_TURN_END = "ON_TURN_END";
     public static final String ON_ABILITY_ACTIVATED = "ON_ABILITY_ACTIVATED";
+    public static final String ON_ABILITY_RESOLVED = "ON_ABILITY_RESOLVED";
     public static final String ON_BEFORE_ATTACK_CALC = "ON_BEFORE_ATTACK_CALC";
     public static final String ON_BEFORE_DEFEND_CALC = "ON_BEFORE_DEFEND_CALC";
     public static final String ON_DAMAGE_DEALT = "ON_DAMAGE_DEALT";
@@ -86,6 +87,12 @@ public final class CombatEvents {
         public AbilityActivatedPayload {
             Objects.requireNonNull(ability, "ability must not be null");
             targetEntityIds = List.copyOf(targetEntityIds);
+        }
+    }
+
+    public record AbilityResolvedPayload(int actorEntityId, Ability ability, boolean performedAttack) {
+        public AbilityResolvedPayload {
+            Objects.requireNonNull(ability, "ability must not be null");
         }
     }
 

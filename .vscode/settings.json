@@ -1,0 +1,10 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": [
+        "data/enemies.json"
+      ],
+      "url": "./data/schemas/enemies.schema.json"
+    }
+  ]
+}

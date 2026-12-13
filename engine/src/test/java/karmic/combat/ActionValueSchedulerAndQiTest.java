@@ -15,6 +15,7 @@ import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.GameRandom;
 import karmic.engine.WarningLog;
@@ -214,11 +215,11 @@ class ActionValueSchedulerAndQiTest {
             List.of()
         ));
 
-        Ability passiveWatch = new Ability(
-            "p_watch", "Watch Qi", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("qi_watcher")
+        Ability passiveWatch = Ability.withEffectIds(
+            "p_watch", "Watch Qi", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of("qi_watcher")
         );
-        Ability gainFire = new Ability(
-            "a_fire", "Gain Fire", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF), List.of("gain_fire_10")
+        Ability gainFire = Ability.withEffectIds(
+            "a_fire", "Gain Fire", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of("gain_fire_10")
         );
 
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -271,6 +272,46 @@ class ActionValueSchedulerAndQiTest {
             int count = uniformResult.drawnCounts().getOrDefault(e, 0);
             assertTrue(count > 60 && count < 140, "Expected ~100 draws for " + e + ", got " + count);
         }
+    }
+
+    @Test
+    void qiCostSolverSupportsAllTermFormsDistinctSingleElementsAndChosenPayments() {
+        QiPool pool = new QiPool(1024);
+        pool.gain(Element.FIRE, 3);
+        pool.gain(Element.WATER, 2);
+
+        // 1) Specific element + ANY: 1 Fire + 1 Any
+        List<QiCostTerm> firePlusAny = List.of(QiCostTerm.element(Element.FIRE, 1), QiCostTerm.any(1));
+        assertTrue(pool.canAfford(firePlusAny));
+        assertTrue(pool.isValidPayment(firePlusAny, Map.of(Element.FIRE, 1, Element.WATER, 1)));
+        assertTrue(pool.isValidPayment(firePlusAny, Map.of(Element.FIRE, 2)));
+        assertFalse(pool.isValidPayment(firePlusAny, Map.of(Element.WATER, 2)));
+
+        // 2) Two SINGLE_ELEMENT terms must resolve to DISTINCT elements (e.g., 2 of one + 1 of a different one).
+        List<QiCostTerm> twoDistinct = List.of(QiCostTerm.singleElement(2), QiCostTerm.singleElement(1));
+        assertTrue(pool.canAfford(twoDistinct));
+        assertTrue(pool.isValidPayment(twoDistinct, Map.of(Element.FIRE, 2, Element.WATER, 1)));
+        assertTrue(pool.isValidPayment(twoDistinct, Map.of(Element.FIRE, 1, Element.WATER, 2)));
+        assertFalse(pool.isValidPayment(twoDistinct, Map.of(Element.FIRE, 3)),
+            "Multiple SINGLE_ELEMENT terms must not resolve to the same element");
+
+        // 3) SINGLE_ELEMENT with excludeElements forbids excluded elements.
+        List<QiCostTerm> singleNoFire = List.of(QiCostTerm.singleElement(2, Set.of(Element.FIRE)));
+        assertTrue(pool.canAfford(singleNoFire));
+        assertFalse(pool.isValidPayment(singleNoFire, Map.of(Element.FIRE, 2)));
+        assertTrue(pool.isValidPayment(singleNoFire, Map.of(Element.WATER, 2)));
+
+        // 4) Simultaneous assignment fails when pools cannot satisfy distinct SINGLE_ELEMENT terms.
+        QiPool singleElementOnlyPool = new QiPool(1024);
+        singleElementOnlyPool.gain(Element.METAL, 5);
+        assertFalse(singleElementOnlyPool.canAfford(twoDistinct),
+            "Only 1 element in pool cannot satisfy 2 distinct SINGLE_ELEMENT terms");
+
+        // 5) Spending a player-chosen payment deducts exact chosen elements.
+        Map<Element, Integer> spent = pool.spend(twoDistinct, Map.of(Element.FIRE, 1, Element.WATER, 2));
+        assertEquals(Map.of(Element.FIRE, 1, Element.WATER, 2), spent);
+        assertEquals(2, pool.amount(Element.FIRE));
+        assertEquals(0, pool.amount(Element.WATER));
     }
 
     @Test

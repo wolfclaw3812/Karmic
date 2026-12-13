@@ -13,7 +13,6 @@ This specification defines the complete core game engine, combat resolution pipe
   - Desktop graphical frontend built with **libGDX (Java, LWJGL3)** in a dedicated phase after core combat is complete, delivering polished 2D visuals, animations, shaders, and particle VFX on top of the headless engine.
 - **Out of Scope:**
   - Specific content authoring beyond reference test fixtures (e.g., full 50-row CSV tables or complete narrative event scripts).
-  - Advanced Enemy AI target/ability priority heuristics (currently uses baseline random valid-ability selection).
 
 ---
 
@@ -22,7 +21,12 @@ This specification defines the complete core game engine, combat resolution pipe
 ### External Data Files
 - `data/variables.json` — Game-wide numeric tuning constants and rules parameters (`"TODO"` placeholders for unspecified integer constants).
 - `data/talents.json` — Definitions of run-start Talents composed of registered `RunStartEffect` primitives.
-- `data/abilities.json` — Definitions of Active and Passive Abilities/Cards composed of registered `ImmediateEffect` and `LingeringEffect` primitives.
+- `data/abilities.json` — Definitions of Active and Passive Abilities/Cards composed of registered `ImmediateEffect` and `LingeringEffect` primitives (with optional logical `icon` asset key).
+- `tools/ability-editor.html` — Local browser editor for ability JSON and localized names. It attempts to load `data/abilities.json` on startup. Open that file from the toolbar to enable direct saving where supported; otherwise, saving downloads a new copy. Effect IDs still need to be registered in the engine.
+- `data/enemies.json` — Definitions of enemy templates (`id`, `name`, `maxHp`, `speed`, `spiritRoots`, `baseQiDrawCount`, `activeAbilities`, `passiveAbilities`, optional data-driven `ai` profile, and optional logical `sprite` / `portrait` asset keys).
+- `tools/enemy-editor.html` — Local browser editor for enemy JSON and localized names. It attempts to load `data/enemies.json` and the ability catalog from `data/abilities.json` on startup; both files can also be opened manually.
+- `tools/locale-editor.js` — Shared local locale editing component required alongside both editor HTML files.
+- `data/localization/<locale>.json` — UTF-8 locale catalogs shared by the two editors and game.
 - `data/pools/pool_realm<1-5>_<low|medium|high|exceptional>.csv` — Standalone reward pool tables per Realm and quality tier.
 - `data/pools/enemy_encounters_floor<1-7>.json` — Per-Floor enemy encounter pools containing weighted enemy encounter entries (where `weight = 0` is permitted to disable selection); Floor 1 currently holds draft weight-0 placeholder entries while full pool contents and separate encounter definitions remain in progress.
 - `data/pools/encounters_floor<1-7>.json` — Per-Floor non-combat encounter pools containing weighted single-decision encounter entries (where `weight = 0` is permitted to disable selection); Floor 1 currently holds a draft weight-0 placeholder entry while full pool contents, encounter effects, and separate encounter definitions remain in progress.
@@ -43,6 +47,34 @@ All registries are populated strictly at **application initialization**:
 - **Asset & Memory Management:** Route textures, atlases, fonts, shaders, and audio through a central libGDX `AssetManager` with explicit `.dispose()` lifecycle handling to prevent native OpenGL memory leaks.
 - **Strict Engine/UI Separation:** Core engine packages remain completely headless, deterministic, and free of libGDX imports. The combat engine exposes immutable state snapshots and an ordered presentation event stream (e.g., turn changes, Qi draws, ability casts, damage/block, status updates, lingering triggers) so the frontend can animate step-by-step without affecting deterministic resolution.
 - **Packaging & External Data:** Standalone native desktop builds (such as a zipped Windows `.exe` folder) with a bundled JRE via `jpackage` or Construo so end users do not need Java installed. Keep `data/` as loose external files next to the `.exe` (not buried inside the JAR) so configs and pools remain editable without recompiling. Runtime paths for save files and `logs/warnings.log` must resolve to a writable location (next to the `.exe` for portable zip builds or in an OS user-data directory such as `%APPDATA%\Karmic`) rather than assuming a Gradle project working directory. Note that unsigned Windows executables may trigger a first-run Windows SmartScreen prompt unless code-signed.
+
+### Localization Architecture
+- Prepare the frontend for future languages by keeping gameplay identifiers and rules independent of displayed text. Resolve user-facing text through a central localization service instead of hard-coding English in the UI.
+- Use stable, namespaced keys derived from content IDs, such as `enemy.1.name` and `ability.basic_attack.name`. Store translations in UTF-8 locale files, with English as the fallback. Existing English `name` fields in content JSON remain the initial English source during migration; do not make translated names gameplay identifiers.
+- Localize complete messages with parameters and language-appropriate plural handling rather than assembling translated sentence fragments. Apply the same approach to UI labels, descriptions, dialogue, and other player-visible text.
+- Translation validation must flag missing keys. If a translation is missing, display the English fallback; report missing English source text rather than silently hiding it.
+- Design layouts for text expansion and select fonts with the glyph coverage needed by supported languages. Adding a language should primarily require translations and any necessary font assets, not changes to gameplay logic.
+
+#### Locale catalog and API
+- Locale catalogs are flat UTF-8 JSON objects in `data/localization/`, named by the canonical Java locale language tag, for example `en.json`, `fr.json`, or `fr-CA.json`. `en.json` is required; a missing requested-locale file is treated as an empty translation. The exact requested locale is used first and English second; `fr-CA` does not implicitly load `fr`.
+- English names for loaded enemies, abilities, and talents come from their existing content `name` fields, not `en.json`. Build that source map with `Localization.contentNames(enemies, abilities, talents)` and pass it to `Localization.load(directory, locale, names, warningLog)`. Do not duplicate those keys in `en.json`; pass all content whose names the catalog translates when loading it. Other English messages belong in `en.json`.
+- Use `Localization.enemyNameKey(id)`, `abilityNameKey(id)`, and `talentNameKey(id)` to generate name keys. Use `text(key)` for content names and messages without parameters; for a parameterized message use `format(key, arguments)` with named arguments. Content names are literal strings; other catalog values use ICU MessageFormat syntax. For example:
+
+  ```json
+  {
+    "ui.items": "{count, plural, one {# item} other {# items}}"
+  }
+  ```
+
+- `validateTranslations()` logs keys missing from the requested locale and translated keys without an English source. Lookup also logs missing translations and falls back to English; if English source text is missing, it logs a warning and returns the key. Invalid catalog JSON, duplicate keys, invalid ICU patterns, formatting failures, and warning-log I/O errors are surfaced. When a message falls back, it is formatted using English rules.
+- To add a language, provide its locale JSON with the same keys, validate it against the loaded English sources, and provide appropriate fonts during frontend development. Language settings, rendering, and authored dialogue migration remain future work.
+
+#### Editing localized content names
+- Open either editor HTML file directly in a browser. Each attempts to load its project JSON files on startup, but browser restrictions may block local-file reads. If this happens, use the editor's **Open** controls to select the named files from `data/`. Opening a gameplay file with a writable handle enables direct saving where supported; otherwise save by downloading a copy.
+- Keep `tools/locale-editor.js` beside both editor HTML files. Open the appropriate gameplay JSON, then use **Open locale JSON** to select an existing locale file or **New locale** to create an in-memory draft by language tag. Browsers require explicit file selection; the editors do not automatically read files from `data/localization/`.
+- Edit the English name in the gameplay file and the translated name separately. Each locale file uses `ability.<id>.name` or `enemy.<id>.name`; a blank translation removes that key and falls back to English. `en.json` is not used for content-name translations. A regional English locale such as `en-US.json` may contain them.
+- Save gameplay JSON and the locale separately. **Save locale** writes to a selected writable file when the browser supports it; otherwise download the locale JSON and place it in `data/localization/`. Downloaded drafts remain marked unsaved because the browser cannot confirm where they were stored. Other locale entries are preserved.
+- ID changes do not move translations, and deleting an item does not remove its translations. The editors warn about old keys; review orphaned entries in each locale file manually. Duplicate or invalid IDs cannot be used to edit a translated name.
 
 ---
 
@@ -113,7 +145,24 @@ All registries are populated strictly at **application initialization**:
 
 ### 3.5 Initial Talent and Ability JSON Contracts
 - `talents.json` contains a `talents` array. Each initial Talent entry has a front-facing `name`, unique `id`, and `effects` array of registered effect IDs.
-- `abilities.json` contains an `abilities` array. Each initial Ability entry has a front-facing `name`, unique `id`, `cost`, `type` (`ACTIVE` or `PASSIVE`), `targetingRules`, and an `effects` array of registered effect IDs.
+- `abilities.json` contains an `abilities` array. Each initial Ability entry has a front-facing `name`, unique `id`, `cost`, `type` (`ACTIVE` or `PASSIVE`), `targetingRules` (defaults to `["SELF"]` when omitted or empty), and an `effects` array of effect invocations (`EffectInvocation[]`). Each entry in `effects` may be either a parameterized object `{ "id": "<registeredEffectId>", ...params }` (e.g., `{ "id": "attack", "amount": 3 }`, `{ "id": "apply_status", "statusId": "poison", "stacks": 2 }`) or a bare registered effect ID string shorthand (`"<registeredEffectId>"`) for parameterless effects.
+- An Active Ability may optionally specify `bonusEffects` with a non-empty `conditions` array and a non-empty `effects` array. Conditions have a `type` and non-blank string `value`: `ID_EQUALS` matches the entire previous ability ID, and `ID_CONTAINS` matches a substring of it. Matching is case-sensitive and compares stable IDs, not display names. Any matching condition triggers the bonus once.
+- Existing `bonusEffects: { "previousAbilityId": "<abilityId>", "effects": [...] }` remains supported as an exact match. If both `previousAbilityId` and `conditions` are present, either may match. Every supplied condition must be valid; values are trimmed when loaded. Bonus effects use the same invocation format and effect-reference validation as normal effects. An omitted `bonusEffects` means no conditional bonus; invalid definitions are skipped and logged.
+
+```json
+"bonusEffects": {
+  "conditions": [
+    { "type": "ID_EQUALS", "value": "basic_attack" },
+    { "type": "ID_CONTAINS", "value": "sword" }
+  ],
+  "effects": [{ "id": "attack", "amount": 2 }]
+}
+```
+- `cost` is an array of Qi cost terms (`QiCostTerm[]`, where an empty array `[]` represents `0` cost; `PASSIVE` abilities must have an empty `cost`). Each term has a positive integer `amount` (`>= 1`) and a `kind`:
+  - `"ELEMENT"`: requires `amount` Qi of a specific `element` (`metal`, `wood`, `water`, `fire`, or `earth`).
+  - `"SINGLE_ELEMENT"`: requires `amount` Qi all from a single chosen element. Multiple `"SINGLE_ELEMENT"` terms in the same ability cost must resolve to distinct elements from one another (e.g., `2` of one element and `1` of a different element), and optional `excludeElements` may forbid specific elements.
+  - `"ANY"`: requires `amount` Qi of any element or combination of elements.
+  - Terms compose freely to express a specific element (`2 Fire`), a specific combination (`1 Fire` + `1 Water`), a single unspecified element (`2` of one Qi), any combination (`3 Any`, or `1 Fire` + `1 Any`), or distinct unspecified elements (`2` of one Qi + `1` of a different Qi).
 - The initial loaders validate these required fields and effect references. Additional JSON fields are permitted so the contracts can expand without making existing files invalid.
 - Talent entries do not have a per-Talent cost in the initial contract; pre-run reroll costs are governed by the global variables.
 
@@ -133,6 +182,14 @@ All registries are populated strictly at **application initialization**:
 
 ```typescript
 export type Element = 'metal' | 'wood' | 'water' | 'fire' | 'earth';
+export type QiCostTerm =
+  | { kind: 'ELEMENT'; element: Element; amount: number }
+  | { kind: 'SINGLE_ELEMENT'; amount: number; excludeElements?: Element[] }
+  | { kind: 'ANY'; amount: number };
+export type AbilityCost = QiCostTerm[]; // [] = 0 cost (required for PASSIVE abilities)
+export type EffectInvocation =
+  | string
+  | { id: string; [param: string]: string | number | boolean };
 export type TargetingRule =
   | 'SELF'
   | 'TARGET_ENEMY'
@@ -145,6 +202,7 @@ export type LifecycleEvent =
   | 'ON_TURN_START'
   | 'ON_TURN_END'
   | 'ON_ABILITY_ACTIVATED'
+  | 'ON_ABILITY_RESOLVED'
   | 'ON_BEFORE_ATTACK_CALC'
   | 'ON_BEFORE_DEFEND_CALC'
   | 'ON_DAMAGE_DEALT'
@@ -245,11 +303,15 @@ export interface RealmSlotConfig {
    - The player may decline an ability offer; declined or otherwise unaccepted abilities are permanently discarded.
    - When accepting a new ability, the player may overwrite any existing ability of the matching type (Active or Passive), even if empty slots exist.
    - Players cannot voluntarily unequip or delete slotted abilities, but may freely reorder equipped abilities at any time (including mid-combat).
-   - Each ability stores one or more targeting rules from `SELF`, `TARGET_ENEMY`, `TARGET_ALLY`, `ALL_ENEMIES`, and `ALL_ALLIES`. No other targeting rules exist. Enemy ability priority remains deferred.
-6. **Run Win/Loss & Baseline Enemy AI:**
+   - Each ability stores one or more targeting rules from `SELF`, `TARGET_ENEMY`, `TARGET_ALLY`, `ALL_ENEMIES`, and `ALL_ALLIES`. No other targeting rules exist.
+6. **Run Win/Loss & Enemy AI:**
    - **Victory:** Complete the ending node of Floor 7.
    - **Defeat:** `currentHP <= 0` without a revive effect, voluntary abandonment, or an Encounter instant-defeat (sets `currentHP = 0` bypassing revives). Both Victory and Defeat award their configured Karma Points and the corresponding one-to-one Destiny Points.
-   - **Enemy AI (Baseline):** Enemies use the same Qi and Spirit Weighting rules as the player and randomly activate affordable, legal abilities until none remain usable, then end their turn. Ability priority and further AI behavior are deferred.
+   - **Enemy AI:** Enemies use the same Qi and Spirit Weighting rules as the player and support an optional data-driven `"ai"` profile in `data/enemies.json`:
+     - Empty or omitted `"ai"` falls back to baseline random selection of affordable, legal abilities until none remain usable.
+     - Named states (`initialState`, `states`) with `TURN_START`, `AFTER_ACTION` (including optional `afterAbility`), and `TURN_END` transitions support multi-turn patterns and boss phases.
+     - Within each state, `mode` (`RANDOM`, `PRIORITY`, `WEIGHTED`) evaluates single-ability rules (`ability`) and 2+ card combo sequences (`combo`) with upfront combined-Qi checks (plus optional `requireFullQiUpfront: false` for generator→spender combos and `reserveQi: true` to bank Qi for higher-priority moves).
+     - Rules and transitions support declarative `when` conditions (self/target HP thresholds, status stacks, missing statuses, negative statuses, block, actor turn number, living allies, per-turn/per-combat usage caps, cooldowns, and `maxConsecutive`) and targeting policies (`RANDOM`, `PLAYER`, `LOWEST_HP`, `HIGHEST_HP`, `SELF`), with all random choices routed through `GameRandom`.
 
 ### 4.4 Combat Resolution, Turn Gauge & Qi System
 1. **Participants, Slots & Runtime Entity IDs:**
@@ -283,8 +345,10 @@ export interface RealmSlotConfig {
    3. Trigger `ON_TURN_END` Lingering Effects and update their turn durations.
    4. Return control to the Action Value scheduler, which advances the gauge as needed to select the next actor.
 5. **Abilities & Immediate Effects:**
-   - **Active Abilities:** Manually activated during owner's turn by paying Qi cost; repeatable in the same turn unless restricted (e.g., once per turn, once per combat, first action only).
-   - **Passive Abilities:** Auto-activate at `ON_COMBAT_START` for `0` cost.
+   - **Active Abilities:** Manually activated during owner's turn by paying their Qi cost; repeatable in the same turn unless restricted (e.g., once per turn, once per combat, first action only).
+   - **Passive Abilities:** Auto-activate at `ON_COMBAT_START` for `0` cost (`cost: []`).
+   - **Previous-Ability Bonus:** Each combatant separately tracks the ID of their last successfully activated Active Ability, initially absent for each new combat. The value persists across turns until that combatant successfully activates another Active Ability; other combatants' actions, Passive Abilities, and failed activations do not change it. Evaluate the bonus conditions against the previous value for the current activation; if any matches, resolve normal effects followed by bonus effects once as part of that same activation, subject to normal combat termination and trigger rules. Bonus effects use the activation's targets. A combatant's first Active Ability in a combat has no previous-ability bonus.
+   - **Qi Cost Forms & Payment:** An ability's `cost` is a list of Qi cost terms (`ELEMENT`, `SINGLE_ELEMENT`, and/or `ANY`), supporting a specific type of Qi, a specific combination of Qi (e.g., `1 Fire` + `1 Water`), any amount of a single type of Qi, any combination of Qi (e.g., `1 Fire` + `1 Any`), or distinct single-element groups (e.g., `2` of one Qi + `1` of a different Qi). An ability is affordable if and only if the participant's current Qi pools admit a valid assignment satisfying all terms simultaneously without exceeding any pool's stored Qi. For flexible terms (`SINGLE_ELEMENT`, `ANY`), the player chooses which stored Qi to spend upon activation (and baseline Enemy AI selects any valid payment).
    - **Attack:** Defaults to enemy target; deals modified damage absorbed by Block before HP.
    - **Defend:** Defaults to self target; grants modified Block. Block absorbs `Attack` and `Effect Damage`, but does **not** absorb Status Effect damage or direct HP-change effects.
    - **Status Effects:** Each status is explicitly marked positive or negative and is capped at `65535` (`2^16 - 1`) stacks. Supports potency-scaling (e.g., `Poison`: `1` HP damage per stack at turn start), duration-scaling (e.g., `Vulnerable`: `+40%` incoming Attack damage regardless of stack count, `-1` stack at turn end), or both. Status damage bypasses Block, triggers `ON_DAMAGE_TAKEN` only (not `ON_DAMAGE_DEALT`), and status duration decreases after the status triggers.
@@ -296,6 +360,7 @@ export interface RealmSlotConfig {
 7. **Lingering Effect Lifecycle:**
    - Defined by `triggerEvent`, optional `conditions` (if false, no activation and no charge consumed), `stacking` magnitude scaling, and `expirationRules` (`Charges`, `Turns`, or `CombatDuration`; if any rule is satisfied, the effect terminates). Turn-based lingering effects expire after their turn-end triggers.
    - Multiple applications of the same lingering effect increase its stacks; all lingering effects purge at combat end unless specified otherwise.
+   - `next_attack_damage` adds 1 final damage per stack to each outgoing Attack. It expires after its owner resolves an ability that directly performs an Attack, after all normal and bonus effects have resolved. It applies to every hit and target of that ability; non-Attack abilities and other participants' actions do not consume it. Attacks independently caused by lingering triggers do not consume the effect.
 8. **Qi Pools & Spirit Weighting:**
    - Five pools (`metal`, `wood`, `water`, `fire`, `earth`), each independently capped at `1024` (overflow on `Gain Qi` triggers `ON_QI_GAINED` once with the attempted amount, without increasing stored Qi above `1024`; the per-effect activation guard prevents recursive reactivation in the same chain).
    - `Gain Qi` grants fixed element/amount; `Draw Qi` samples `N` units sequentially (`N` from `variables.json` by Realm + lingering modifiers), firing `ON_QI_DRAWN` plus `ON_QI_GAINED` for each drawn element where stored Qi was below the `1024` limit.
@@ -315,6 +380,9 @@ export interface RealmSlotConfig {
 - [ ] **Given** a participant with `Speed = 0` alongside an active actor with `Speed = 50`, **when** the turn gauge advances, **then** the `Speed = 0` unit gains `0` gauge and acts only if already ready; if all units have `Speed <= 0` (`threshold <= 0`), readiness is skipped and combat immediately ends in player defeat.
 - [ ] **Given** multiple ready actors, **when** the scheduler chooses the next actor, **then** it orders them by accumulated gauge descending, Speed descending, player priority, and entity ID ascending; it processes ready actors before advancing time.
 - [ ] **Given** a participant at turn start with `10` Block, `3` stacks of Poison, and an `ON_TURN_START` lingering effect, **when** turn upkeep executes, **then** Poison deals `3` HP damage bypassing Block (`ON_DAMAGE_TAKEN` fired, `ON_DAMAGE_DEALT` not fired), Block halves to `5`, Qi is drawn, and `ON_TURN_START` lingering effects execute in that exact sequence.
+- [ ] **Given** a combatant successfully activates `basic_attack`, **when** they later activate an ability with a `basic_attack` previous-ability bonus, including on a later turn, **then** its normal effects resolve before its bonus effects; other combatants' actions, passive activations, and failed activations do not break the match.
+- [ ] **Given** a combatant has no previous Active Ability in a new combat or last successfully activated a different ability, **when** they activate an ability with a previous-ability bonus, **then** its bonus effects do not run; a successful activation becomes that combatant's new previous ability.
+- [ ] **Given** multiple previous-ability conditions, **when** the last active ability ID matches any exact or substring condition, **then** bonus effects run once; matching is case-sensitive and no condition matches when there is no previous ability.
 - [ ] **Given** `max_spirit_root = 100`, **when** Spirit Roots are rolled pre-run, **then** values `0..50` are sampled at twice the frequency of values `51..100`, and locking `2` Talents multiplies `baseTalentRerollCost` by `4` (`2^2`).
 - [ ] **Given** a CSV reward pool where all eligible rows compute `finalWeight <= 0` after applying negative element modifiers, **when** generating a reward offering, **then** the always-valid backup pool is used, no duplicate rewards or already-owned cards appear, and the number offered is at most `3`.
 - [ ] **Given** a player in Realm 1 with `100` max HP, `1` current HP, and sufficient Cultivation Points, **when** triggering a Breakthrough after completing a node, **then** Realm becomes `2`, `maxHP` becomes `200`, `currentHP` heals to `101`, slots update to `4` Active / `1` Passive, and cumulative Cultivation Points remain unspent.
@@ -324,6 +392,8 @@ export interface RealmSlotConfig {
 - [ ] **Given** a Talent or Ability references an invalid definition or unknown effect ID, **when** startup validates content, **then** that content is skipped and the issue is added to the warning log.
 - [ ] **Given** a numeric value is non-finite, **when** it is validated, **then** it is replaced by the applicable configured/domain maximum and the correction is logged.
 - [ ] **Given** more than 100 non-favorited completed runs are stored, **when** the next run is completed, **then** only the 100 most recent non-favorited runs are retained while favorited runs remain stored separately.
+- [ ] **Given** a translated name for a content ID, **when** the UI displays it in that language, **then** the translated name appears without changing the content ID or gameplay behavior.
+- [ ] **Given** a missing translation, **when** the UI displays that text, **then** the English fallback appears and translation validation flags the missing key; missing English source text is reported.
 
 ---
 
@@ -339,4 +409,4 @@ export interface RealmSlotConfig {
 7. **Difficulty Modifier content:** The available modifiers and their exact difficulty and Karma-reward effects are undecided. we will discuss this further when it is time to implement, or if the user asks.
 8. **All-zero-Speed readiness (Resolved):** Whenever `threshold <= 0` (all active participants have `speed <= 0`), skip readiness checks and immediately end combat as a player loss.
 9. **Run history persistence:** In-progress run details and the last 100 non-favorited completed runs must be stored; favorites are retained separately. The exact run-record schema can be chosen to fit the project.
-10. **Advanced enemy AI:** Each ability stores one or more targeting rules from the defined five-rule set. Ability priority and further enemy AI behavior are deferred. we will discuss this further when it is time to implement, or if the user asks.
+10. **Enemy AI content authoring:** The data-driven enemy AI engine contract is agreed and implemented in `data/enemies.json` (state machine transitions, `RANDOM`/`PRIORITY`/`WEIGHTED` selection, 2+ card combos with combined-Qi checks, declarative `when` conditions, and targeting policies; empty `"ai": {}` falls back to baseline random selection). Individual enemy AI profiles remain to be authored as enemy content is filled in.

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="karmic.combat.CombatTurnAndDamageResolutionTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-13T19:54:52.213Z" hostname="CZHONG" time="0.034">
+  <properties/>
+  <testcase name="turnEndSequenceDiscardsUnpreservedQiDecaysVulnerableAndExpiresTurnBasedLingering()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.007"/>
+  <testcase name="reviveLingeringEffectPreventsDefeatAndStatusStacksCapAt65535()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="aoeAttackAppliesCalculationModifiersToEveryTargetAndNormalizesNonFiniteValues(Path)" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.006"/>
+  <testcase name="attacksFromLingeringTriggersDoNotConsumeTheNextAttackCardBonus()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="threeZoneAttackMathWithVulnerablePreservesFloatPrecisionAndFloorsAtFinalStep()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="previousAbilityBonusesPersistAcrossTurnsAndAreIndependentForEachCombatant()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="drawQiFiresOnQiGainedOnlyWhenBelowCapAndTurnEndLethalEndsWithCombatEndedLast()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.003"/>
+  <testcase name="effectDamageBypassesModifiersAndVulnerableAndFiresPreAndPostBlockEventsCorrectly()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="nextAttackDamageAddsAfterAttackMultipliers()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
+  <testcase name="nextAttackDamageStacksAcrossTurnsAndExpiresAfterAllHitsAndTargets()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="turnStartSequenceExecutesPoisonBlockHalveQiDrawAndTurnStartLingeringInExactOrder()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

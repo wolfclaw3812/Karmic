@@ -4,17 +4,22 @@ import karmic.combat.CombatEffects.ActivationRestriction;
 import karmic.combat.CombatEffects.CombatLingeringEffect;
 import karmic.combat.CombatEvents.DamagePayload;
 import karmic.combat.CombatSnapshot.CombatOutcome;
+import karmic.combat.CombatSnapshot.CombatPhase;
 import karmic.combat.EnemyEncounterModels.CombatSide;
 import karmic.combat.EnemyEncounterModels.EnemyEncounterDefinition;
 import karmic.combat.EnemyEncounterModels.EnemySpawn;
 import karmic.combat.EnemyEncounterModels.EnemyTemplate;
 import karmic.combat.EnemyEncounterModels.PlayerCombatSetup;
 import karmic.data.ContentLoadResult;
+import karmic.data.ContentLoader;
+import karmic.data.VariablesConfig;
+import karmic.data.VariablesLoader;
 import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
 import karmic.engine.EngineContracts.Element;
 import karmic.engine.EngineContracts.LingeringEffectDefinition;
+import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.GameRandom;
 import karmic.engine.WarningLog;
@@ -196,8 +201,8 @@ class CombatEncounterLingeringAndAITest {
         ));
 
         // Test A: Self-trigger guard
-        Ability selfPassive = new Ability("p_self", "Self Echo", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("self_echo"));
-        Ability strike1 = new Ability("a_atk1", "Strike 1", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_1"));
+        Ability selfPassive = Ability.withEffectIds("p_self", "Self Echo", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of("self_echo"));
+        Ability strike1 = Ability.withEffectIds("a_atk1", "Strike 1", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_1"));
         EnemyTemplate dummy = new EnemyTemplate(1, "Dummy", 200, 10.0, Map.of(), 0, List.of(), List.of());
         EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(1, "Guard Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of());
 
@@ -214,7 +219,7 @@ class CombatEncounterLingeringAndAITest {
             "Cancelled self-trigger must not consume an extra charge (3 -> 2)");
 
         // Test B: Depth-10 chain limit
-        Ability chainPassive = new Ability("p_chain", "Chain", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), chainIds);
+        Ability chainPassive = Ability.withEffectIds("p_chain", "Chain", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), chainIds);
         CombatSession chainSession = new CombatSession(
             DEFAULT_CONFIG, registries, new GameRandom(1L),
             new PlayerCombatSetup("Hero", 100, 100, 100.0, Map.of(), 0, List.of(strike1), List.of(chainPassive)),
@@ -245,11 +250,11 @@ class CombatEncounterLingeringAndAITest {
             List.of()
         ));
 
-        Ability selfDefend = new Ability("a_self", "Self Defend", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF), List.of("def_5"));
-        Ability singleEnemy = new Ability("a_enemy", "Single", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_4"));
-        Ability allEnemies = new Ability("a_all_enemies", "Sweep", AbilityType.ACTIVE, 0, Set.of(TargetingRule.ALL_ENEMIES), List.of("atk_4"));
-        Ability singleAlly = new Ability("a_ally", "Heal Ally", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ALLY), List.of("heal_6"));
-        Ability allAllies = new Ability("a_all_allies", "Shield All", AbilityType.ACTIVE, 0, Set.of(TargetingRule.ALL_ALLIES), List.of("def_5"));
+        Ability selfDefend = Ability.withEffectIds("a_self", "Self Defend", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of("def_5"));
+        Ability singleEnemy = Ability.withEffectIds("a_enemy", "Single", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_4"));
+        Ability allEnemies = Ability.withEffectIds("a_all_enemies", "Sweep", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ENEMIES), List.of("atk_4"));
+        Ability singleAlly = Ability.withEffectIds("a_ally", "Heal Ally", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ALLY), List.of("heal_6"));
+        Ability allAllies = Ability.withEffectIds("a_all_allies", "Shield All", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ALLIES), List.of("def_5"));
 
         PlayerCombatSetup player = new PlayerCombatSetup(
             "Hero", 50, 50, 100.0, Map.of(), 0,
@@ -262,8 +267,7 @@ class CombatEncounterLingeringAndAITest {
 
         CombatSession session = new CombatSession(
             DEFAULT_CONFIG, registries, new GameRandom(1L), player, encounter, Map.of(1, enemy),
-            Map.of("a_self", ActivationRestriction.FIRST_ACTION_ONLY, "a_all_enemies", ActivationRestriction.ONCE_PER_TURN),
-            Map.of()
+            Map.of("a_self", ActivationRestriction.FIRST_ACTION_ONLY, "a_all_enemies", ActivationRestriction.ONCE_PER_TURN)
         );
         session.startCombat();
         CombatParticipant ally = session.summonParticipant(CombatSide.PLAYER_SIDE, 2, enemy);
@@ -351,7 +355,7 @@ class CombatEncounterLingeringAndAITest {
             List.of()
         ));
 
-        Ability enemyHit = new Ability("e_hit", "Claw", AbilityType.ACTIVE, 1, Set.of(TargetingRule.TARGET_ENEMY), List.of("enemy_hit_3"));
+        Ability enemyHit = Ability.withEffectIds("e_hit", "Claw", AbilityType.ACTIVE, List.of(QiCostTerm.any(1)), Set.of(TargetingRule.TARGET_ENEMY), List.of("enemy_hit_3"));
         EnemyTemplate enemy = new EnemyTemplate(
             1, "Wolf", 40, 100.0, Map.of(Element.WOOD, 10), 2, List.of(enemyHit), List.of()
         );
@@ -359,8 +363,8 @@ class CombatEncounterLingeringAndAITest {
             1, "Wolf Fight", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
         );
 
-        Ability playerPassives = new Ability(
-            "p_win", "Ascend", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF),
+        Ability playerPassives = Ability.withEffectIds(
+            "p_win", "Ascend", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF),
             List.of("instant_win_on_turn_start", "persistent_aura")
         );
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -405,8 +409,8 @@ class CombatEncounterLingeringAndAITest {
             List.of()
         ));
 
-        Ability allyStrike = new Ability(
-            "ally_hit", "Spirit Strike", AbilityType.ACTIVE, 1, Set.of(TargetingRule.TARGET_ENEMY), List.of("ally_strike_10")
+        Ability allyStrike = Ability.withEffectIds(
+            "ally_hit", "Spirit Strike", AbilityType.ACTIVE, List.of(QiCostTerm.any(1)), Set.of(TargetingRule.TARGET_ENEMY), List.of("ally_strike_10")
         );
         EnemyTemplate allyTemplate = new EnemyTemplate(
             10, "Spirit Fox", 30, 100.0, Map.of(Element.FIRE, 10), 1, List.of(allyStrike), List.of()
@@ -432,5 +436,300 @@ class CombatEncounterLingeringAndAITest {
 
         assertEquals(15, session.participant(1).currentHp());
         assertEquals(50, session.player().currentHp());
+    }
+
+    @Test
+    void playerChoosesQiPaymentForFlexibleCostTermsDuringCombat() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(
+            List.of(BuiltInCombatEffects.attack("dual_strike", 8.0)),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of()
+        ));
+
+        Ability dualAttack = Ability.withEffectIds(
+            "a_dual",
+            "Dual Attack",
+            AbilityType.ACTIVE,
+            List.of(QiCostTerm.singleElement(2), QiCostTerm.singleElement(1)),
+            Set.of(TargetingRule.TARGET_ENEMY),
+            List.of("dual_strike")
+        );
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100.0, Map.of(), 0, List.of(dualAttack), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 30, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Qi Choice", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(5L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.player().qiPool().gain(Element.FIRE, 3);
+        session.player().qiPool().gain(Element.EARTH, 2);
+
+        // Invalid payment (all from FIRE violates distinctness of two SINGLE_ELEMENT terms).
+        assertThrows(IllegalArgumentException.class, () ->
+            session.activatePlayerAbility("a_dual", 1, Map.of(Element.FIRE, 3))
+        );
+
+        // Valid player-chosen payment: 1 FIRE + 2 EARTH.
+        session.activatePlayerAbility("a_dual", 1, Map.of(Element.FIRE, 1, Element.EARTH, 2));
+        assertEquals(22, session.participant(1).currentHp());
+        assertEquals(2, session.player().qiPool().amount(Element.FIRE));
+        assertEquals(0, session.player().qiPool().amount(Element.EARTH));
+    }
+
+    @Test
+    void contentLoaderParsesAllQiCostTermsAndRejectsPricedPassives(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("abilities.json");
+        java.nio.file.Files.writeString(file, """
+            {
+              "abilities": [
+                {
+                  "id": "combo",
+                  "name": "Combo",
+                  "type": "ACTIVE",
+                  "cost": [
+                    {"kind": "ELEMENT", "element": "fire", "amount": 1},
+                    {"kind": "SINGLE_ELEMENT", "amount": 2, "excludeElements": ["water"]},
+                    {"kind": "ANY", "amount": 1}
+                  ],
+                  "targetingRules": ["TARGET_ENEMY"],
+                  "effects": ["atk"]
+                },
+                {
+                  "id": "free-passive",
+                  "name": "Free Passive",
+                  "type": "PASSIVE",
+                  "cost": [],
+                  "targetingRules": ["SELF"],
+                  "effects": ["atk"]
+                },
+                {
+                  "id": "bad-passive",
+                  "name": "Bad Passive",
+                  "type": "PASSIVE",
+                  "cost": [{"kind": "ANY", "amount": 1}],
+                  "targetingRules": ["SELF"],
+                  "effects": ["atk"]
+                }
+              ]
+            }
+            """);
+
+        WarningLog log = new WarningLog(tempDir.resolve("warnings.log"));
+        karmic.data.ContentLoader loader = new karmic.data.ContentLoader(log);
+        karmic.engine.EffectRegistry<karmic.engine.EngineContracts.AbilityEffectDefinition> reg = new karmic.engine.EffectRegistry<>();
+        reg.initialize(List.of(BuiltInCombatEffects.attack("atk", 5.0)));
+
+        ContentLoadResult<Ability> result = loader.loadAbilities(file, reg);
+        assertEquals(2, result.validEntries().size());
+        assertEquals(1, result.invalidEntries().size());
+        Ability combo = result.validEntries().get(0);
+        assertEquals(List.of(
+            QiCostTerm.element(Element.FIRE, 1),
+            QiCostTerm.singleElement(2, Set.of(Element.WATER)),
+            QiCostTerm.any(1)
+        ), combo.cost());
+        assertTrue(result.validEntries().get(1).cost().isEmpty());
+    }
+
+    @Test
+    void loadedBonusMatchesAnyPreviousIdConditionOnce(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("abilities.json");
+        java.nio.file.Files.writeString(file, """
+            {"abilities":[
+              {"id":"fire_sword","name":"Fire Sword","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":1}]},
+              {"id":"sword_stab","name":"Stab","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":1}]},
+              {"id":"stone","name":"Stone","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":1}]},
+              {"id":"axe","name":"Axe","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":1}]},
+              {"id":"SWORD_upper","name":"Upper","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":1}]},
+              {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":2}],
+               "bonusEffects":{"previousAbilityId":"stone","conditions":[
+                 {"type":"ID_EQUALS","value":"fire_sword"},{"type":"ID_CONTAINS","value":"sword"},
+                 {"type":"ID_EQUALS","value":"axe"}
+               ],"effects":[{"id":"attack","amount":4}]}}
+            ]}
+            """);
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        ContentLoadResult<Ability> loaded = new karmic.data.ContentLoader(
+            new WarningLog(tempDir.resolve("warnings.log"))
+        ).loadAbilities(file, registries.ability());
+        assertTrue(loaded.invalidEntries().isEmpty());
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, loaded.validEntries(), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Conditions", 1, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(98, session.participant(1).currentHp());
+        session.activatePlayerAbility("fire_sword", 1);
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(91, session.participant(1).currentHp());
+        session.activatePlayerAbility("sword_stab", 1);
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(84, session.participant(1).currentHp());
+        session.activatePlayerAbility("stone", 1);
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(77, session.participant(1).currentHp());
+        session.activatePlayerAbility("axe", 1);
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(70, session.participant(1).currentHp());
+        session.activatePlayerAbility("SWORD_upper", 1);
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(67, session.participant(1).currentHp());
+    }
+
+    @Test
+    void loadedPreviousAbilityBonusExecutesAfterNormalEffects(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("abilities.json");
+        java.nio.file.Files.writeString(file, """
+            {"abilities":[
+              {"id":"starter","name":"Starter","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":2}]},
+              {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],
+               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":3}],
+               "bonusEffects":{"previousAbilityId":"starter","effects":[{"id":"attack","amount":4}]}}
+            ]}
+            """);
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        ContentLoadResult<Ability> loaded = new karmic.data.ContentLoader(
+            new WarningLog(tempDir.resolve("warnings.log"))
+        ).loadAbilities(file, registries.ability());
+        assertEquals(2, loaded.validEntries().size());
+        assertTrue(loaded.invalidEntries().isEmpty());
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, loaded.validEntries(), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 30, 10, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Bonus Test", 1, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("starter", 1);
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(21, session.participant(1).currentHp());
+    }
+
+    @Test
+    void basicAttackFromAbilitiesJsonLoadsAndDealsThreeAttackDamage(@TempDir Path tempDir) throws IOException {
+        WarningLog log = new WarningLog(tempDir.resolve("warnings.log"));
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        karmic.data.ContentLoader loader = new karmic.data.ContentLoader(log);
+        ContentLoadResult<Ability> loaded = loader.loadAbilities(
+            Path.of("data", "abilities.json"), registries.ability()
+        );
+
+        Ability basicAttack = loaded.validEntries().stream()
+            .filter(a -> a.id().equals("basic_attack"))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("basic_attack should load validly from data/abilities.json"));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100.0, Map.of(Element.FIRE, 10), 1, List.of(basicAttack), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 20, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Basic Attack Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("basic_attack", 1);
+
+        assertEquals(17, session.participant(1).currentHp(), "basic_attack must deal 3 Attack damage (20 -> 17)");
+        assertEquals(0, session.player().qiPool().total(), "basic_attack must spend 1 ANY Qi");
+    }
+
+    @Test
+    void realmOnePlayerWith100HpDefeatsRealmOneEnemyWith5HpUsingBasicAttack(@TempDir Path tempDir) throws IOException {
+        WarningLog log = new WarningLog(tempDir.resolve("warnings.log"));
+        VariablesConfig variables = new VariablesLoader(log).load(Path.of("data", "variables.json"));
+        CombatConfig combatConfig = CombatConfig.fromVariables(variables);
+        int realm1BaseQiDraw = combatConfig.baseQiDrawnForRealm(1);
+        double startingSpeed = variables.requireInt("player_starting_speed");
+
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        ContentLoader loader = new ContentLoader(log);
+        ContentLoadResult<Ability> loaded = loader.loadAbilities(
+            Path.of("data", "abilities.json"), registries.ability()
+        );
+        Ability basicAttack = loaded.validEntries().stream()
+            .filter(a -> a.id().equals("basic_attack"))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("basic_attack should load validly from data/abilities.json"));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Player", 100, 100, startingSpeed, Map.of(), realm1BaseQiDraw, List.of(basicAttack), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(
+            1, "Opponent", 5, startingSpeed, Map.of(), realm1BaseQiDraw, List.of(basicAttack), List.of()
+        );
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Realm 1 Duel", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            combatConfig, registries, new GameRandom(1L), player, encounter, Map.of(1, enemy)
+        );
+        assertEquals(2, session.participants().size());
+        assertEquals(1, session.player().activeAbilities().size());
+        assertEquals("basic_attack", session.player().activeAbilities().get(0).id());
+        assertTrue(session.player().passiveAbilities().isEmpty());
+        assertEquals(1, session.participant(1).activeAbilities().size());
+        assertEquals("basic_attack", session.participant(1).activeAbilities().get(0).id());
+        assertTrue(session.participant(1).passiveAbilities().isEmpty());
+
+        session.startCombat();
+        int guard = 0;
+        while (session.outcome() == CombatOutcome.ONGOING && guard++ < 100) {
+            if (session.phase() == CombatPhase.ENEMY_TURN) {
+                session.executeCurrentEnemyTurn();
+            } else {
+                while (session.outcome() == CombatOutcome.ONGOING
+                    && session.phase() == CombatPhase.AWAITING_PLAYER_ACTION
+                    && session.player().qiPool().total() > 0) {
+                    session.activatePlayerAbility("basic_attack", 1);
+                }
+                if (session.outcome() == CombatOutcome.ONGOING && session.phase() == CombatPhase.AWAITING_PLAYER_ACTION) {
+                    session.endPlayerTurn();
+                }
+            }
+        }
+
+        assertEquals(CombatOutcome.VICTORY, session.outcome());
+        assertEquals(CombatOutcome.VICTORY, session.snapshot().outcome());
+        assertTrue(session.toCombatResolution().victory());
+        assertTrue(session.player().isAlive());
+        assertFalse(session.participant(1).isAlive());
+        assertEquals(0, session.participant(1).currentHp());
     }
 }

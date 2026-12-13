@@ -39,6 +39,8 @@ public final class CombatEffects {
 
         void onTrigger(CombatTriggerContext context, Object payload);
 
+        default void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {}
+
         default Integer initialCharges() {
             return null;
         }
@@ -142,6 +144,56 @@ public final class CombatEffects {
         int sourceEntityId();
 
         List<Integer> targetEntityIds();
+
+        default Map<String, Object> params() {
+            return Map.of();
+        }
+
+        default double paramDouble(String key) {
+            Object value = params().get(key);
+            if (value instanceof Number number) {
+                return number.doubleValue();
+            }
+            throw new IllegalArgumentException("Missing or non-numeric effect parameter: " + key);
+        }
+
+        default int paramInt(String key) {
+            Object value = params().get(key);
+            if (value instanceof Number number) {
+                return number.intValue();
+            }
+            throw new IllegalArgumentException("Missing or non-numeric effect parameter: " + key);
+        }
+
+        default Integer optionalParamInt(String key) {
+            Object value = params().get(key);
+            if (value == null) {
+                return null;
+            }
+            if (value instanceof Number number) {
+                return number.intValue();
+            }
+            throw new IllegalArgumentException("Non-numeric effect parameter: " + key);
+        }
+
+        default String paramString(String key) {
+            Object value = params().get(key);
+            if (value instanceof String str && !str.isBlank()) {
+                return str;
+            }
+            throw new IllegalArgumentException("Missing or non-string effect parameter: " + key);
+        }
+
+        default Element paramElement(String key) {
+            Object value = params().get(key);
+            if (value instanceof Element element) {
+                return element;
+            }
+            if (value instanceof String str && !str.isBlank()) {
+                return Element.valueOf(str.trim().toUpperCase(java.util.Locale.ROOT));
+            }
+            throw new IllegalArgumentException("Missing or invalid element parameter: " + key);
+        }
     }
 
     public interface CombatTriggerContext extends CombatActions, CombatTriggerView {

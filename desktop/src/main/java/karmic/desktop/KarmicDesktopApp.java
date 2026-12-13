@@ -3,8 +3,8 @@ package karmic.desktop;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.ScreenUtils;
+import karmic.combat.BuiltInCombatEffects;
 import karmic.data.EngineDataBootstrap;
-import karmic.engine.EffectRegistries;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -32,7 +32,7 @@ public final class KarmicDesktopApp extends ApplicationAdapter {
     @Override
     public void create() {
         try {
-            bootstrap = EngineDataBootstrap.start(projectRoot, EffectRegistries.Definitions.empty());
+            bootstrap = EngineDataBootstrap.start(projectRoot, BuiltInCombatEffects.defaultDefinitions());
         } catch (IOException exception) {
             Gdx.app.error("Karmic", "Failed to bootstrap engine from " + projectRoot, exception);
             throw new IllegalStateException("Engine bootstrap failed", exception);

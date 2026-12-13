@@ -1,6 +1,10 @@
 package karmic.combat;
 
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.QiCostTerm;
+import karmic.engine.EngineContracts.QiCostTerm.AnyCost;
+import karmic.engine.EngineContracts.QiCostTerm.ElementCost;
+import karmic.engine.EngineContracts.QiCostTerm.SingleElementCost;
 import karmic.engine.GameRandom;
 
 import java.util.ArrayList;
@@ -8,6 +12,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -125,92 +130,335 @@ public final class QiPool {
         return ELEMENTS[ELEMENTS.length - 1];
     }
 
-    public boolean canAfford(int genericCost, Map<Element, Integer> elementalCost) {
-        if (genericCost < 0) {
-            throw new IllegalArgumentException("genericCost must be non-negative");
-        }
-        int requiredElementalTotal = 0;
-        if (elementalCost != null) {
-            for (Map.Entry<Element, Integer> entry : elementalCost.entrySet()) {
-                int required = entry.getValue();
-                if (required < 0) {
-                    throw new IllegalArgumentException("Elemental cost must be non-negative");
-                }
-                if (pools.get(entry.getKey()) < required) {
-                    return false;
-                }
-                requiredElementalTotal += required;
-            }
-        }
-        return total() >= requiredElementalTotal + genericCost;
+    /**
+     * Returns true if and only if the current Qi pools admit a valid simultaneous assignment
+     * satisfying all {@link QiCostTerm} entries (respecting distinctness of multiple
+     * {@code SINGLE_ELEMENT} terms and {@code excludeElements}).
+     */
+    public boolean canAfford(List<QiCostTerm> cost) {
+        Objects.requireNonNull(cost, "cost must not be null");
+        return findValidPayment(cost).isPresent();
     }
 
     /**
-     * Spends explicit elemental costs first, then generic cost from explicit payment (if provided)
-     * or deterministically across elements in enum order.
+     * Finds a deterministic valid Qi payment satisfying {@code cost} from the current pools,
+     * or empty if the cost is not affordable.
      */
-    public Map<Element, Integer> spend(
-        int genericCost,
-        Map<Element, Integer> elementalCost,
-        Map<Element, Integer> explicitGenericPayment
+    public Optional<Map<Element, Integer>> findValidPayment(List<QiCostTerm> cost) {
+        Objects.requireNonNull(cost, "cost must not be null");
+        if (cost.isEmpty()) {
+            return Optional.of(Map.of());
+        }
+        int[] available = currentPoolArray();
+        return solvePayment(cost, available);
+    }
+
+    /**
+     * Returns true if the current Qi pools can simultaneously satisfy a sequence of independent
+     * ability costs (such as a multi-card enemy combo), enforcing {@code SINGLE_ELEMENT}
+     * distinctness within each ability while allowing reuse across separate abilities.
+     */
+    public boolean canAffordSequence(List<List<QiCostTerm>> stepCosts) {
+        return findSequencePayments(stepCosts).isPresent();
+    }
+
+    /**
+     * Computes a deterministic per-step Qi payment plan for a sequence of abilities so that
+     * spending earlier steps never starves specific element requirements of later steps.
+     */
+    public Optional<List<Map<Element, Integer>>> findSequencePayments(List<List<QiCostTerm>> stepCosts) {
+        Objects.requireNonNull(stepCosts, "stepCosts must not be null");
+        if (stepCosts.isEmpty()) {
+            return Optional.of(List.of());
+        }
+        int stepCount = stepCosts.size();
+        int[] available = currentPoolArray();
+        int[][] stepFixed = new int[stepCount][ELEMENTS.length];
+        List<List<SingleElementCost>> stepSingles = new ArrayList<>(stepCount);
+        long[] stepAny = new long[stepCount];
+        long totalAny = 0;
+
+        for (int s = 0; s < stepCount; s++) {
+            List<QiCostTerm> cost = Objects.requireNonNull(stepCosts.get(s), "step cost must not be null");
+            List<SingleElementCost> singles = new ArrayList<>();
+            for (QiCostTerm term : cost) {
+                if (term instanceof ElementCost ec) {
+                    stepFixed[s][ec.element().ordinal()] += ec.amount();
+                } else if (term instanceof SingleElementCost sc) {
+                    singles.add(sc);
+                } else if (term instanceof AnyCost ac) {
+                    stepAny[s] += ac.amount();
+                    totalAny += ac.amount();
+                }
+            }
+            if (singles.size() > ELEMENTS.length) {
+                return Optional.empty();
+            }
+            stepSingles.add(singles);
+        }
+
+        int[] remaining = available.clone();
+        for (int s = 0; s < stepCount; s++) {
+            for (int e = 0; e < ELEMENTS.length; e++) {
+                if (remaining[e] < stepFixed[s][e]) {
+                    return Optional.empty();
+                }
+                remaining[e] -= stepFixed[s][e];
+            }
+        }
+
+        int[][] singleAssignments = new int[stepCount][];
+        for (int s = 0; s < stepCount; s++) {
+            singleAssignments[s] = new int[stepSingles.get(s).size()];
+        }
+
+        if (!assignSequenceSingles(stepSingles, 0, 0, remaining, new boolean[ELEMENTS.length], singleAssignments)) {
+            return Optional.empty();
+        }
+
+        long totalRemaining = 0;
+        for (int r : remaining) {
+            totalRemaining += r;
+        }
+        if (totalRemaining < totalAny) {
+            return Optional.empty();
+        }
+
+        List<Map<Element, Integer>> payments = new ArrayList<>(stepCount);
+        for (int s = 0; s < stepCount; s++) {
+            int[] spent = stepFixed[s].clone();
+            List<SingleElementCost> singles = stepSingles.get(s);
+            for (int i = 0; i < singles.size(); i++) {
+                spent[singleAssignments[s][i]] += singles.get(i).amount();
+            }
+            long anyLeft = stepAny[s];
+            for (int e = 0; e < ELEMENTS.length && anyLeft > 0; e++) {
+                int take = (int) Math.min(remaining[e], anyLeft);
+                if (take > 0) {
+                    spent[e] += take;
+                    remaining[e] -= take;
+                    anyLeft -= take;
+                }
+            }
+            EnumMap<Element, Integer> payment = new EnumMap<>(Element.class);
+            for (int e = 0; e < ELEMENTS.length; e++) {
+                if (spent[e] > 0) {
+                    payment.put(ELEMENTS[e], spent[e]);
+                }
+            }
+            payments.add(Map.copyOf(payment));
+        }
+        return Optional.of(List.copyOf(payments));
+    }
+
+    private static boolean assignSequenceSingles(
+        List<List<SingleElementCost>> stepSingles,
+        int stepIndex,
+        int termIndex,
+        int[] remaining,
+        boolean[] usedInCurrentStep,
+        int[][] assignments
     ) {
-        if (!canAfford(genericCost, elementalCost)) {
-            throw new IllegalStateException("Insufficient Qi to pay cost");
+        while (stepIndex < stepSingles.size() && termIndex >= stepSingles.get(stepIndex).size()) {
+            stepIndex++;
+            termIndex = 0;
+            usedInCurrentStep = new boolean[ELEMENTS.length];
         }
-        EnumMap<Element, Integer> spent = new EnumMap<>(Element.class);
-        if (elementalCost != null) {
-            for (Map.Entry<Element, Integer> entry : elementalCost.entrySet()) {
-                int req = entry.getValue();
-                if (req > 0) {
-                    Element element = entry.getKey();
-                    pools.put(element, pools.get(element) - req);
-                    spent.merge(element, req, Integer::sum);
+        if (stepIndex >= stepSingles.size()) {
+            return true;
+        }
+        SingleElementCost term = stepSingles.get(stepIndex).get(termIndex);
+        for (int e = 0; e < ELEMENTS.length; e++) {
+            if (usedInCurrentStep[e] || term.excludeElements().contains(ELEMENTS[e])) {
+                continue;
+            }
+            if (remaining[e] >= term.amount()) {
+                remaining[e] -= term.amount();
+                usedInCurrentStep[e] = true;
+                assignments[stepIndex][termIndex] = e;
+                if (assignSequenceSingles(stepSingles, stepIndex, termIndex + 1, remaining, usedInCurrentStep, assignments)) {
+                    return true;
                 }
+                remaining[e] += term.amount();
+                usedInCurrentStep[e] = false;
             }
         }
-        if (genericCost > 0) {
-            if (explicitGenericPayment != null) {
-                int providedTotal = 0;
-                for (Map.Entry<Element, Integer> entry : explicitGenericPayment.entrySet()) {
-                    int amt = entry.getValue();
-                    if (amt < 0) {
-                        throw new IllegalArgumentException("Payment amount must be non-negative");
-                    }
-                    if (pools.get(entry.getKey()) < amt) {
-                        throw new IllegalArgumentException("Insufficient " + entry.getKey() + " Qi for payment");
-                    }
-                    providedTotal += amt;
-                }
-                if (providedTotal != genericCost) {
-                    throw new IllegalArgumentException(
-                        "Explicit generic Qi payment total (" + providedTotal + ") does not match cost (" + genericCost + ")"
-                    );
-                }
-                for (Map.Entry<Element, Integer> entry : explicitGenericPayment.entrySet()) {
-                    int amt = entry.getValue();
-                    if (amt > 0) {
-                        Element element = entry.getKey();
-                        pools.put(element, pools.get(element) - amt);
-                        spent.merge(element, amt, Integer::sum);
-                    }
-                }
-            } else {
-                int remaining = genericCost;
-                for (Element element : ELEMENTS) {
-                    if (remaining == 0) {
-                        break;
-                    }
-                    int available = pools.get(element);
-                    int take = Math.min(available, remaining);
-                    if (take > 0) {
-                        pools.put(element, available - take);
-                        spent.merge(element, take, Integer::sum);
-                        remaining -= take;
-                    }
+        return false;
+    }
+
+    /**
+     * Returns true if {@code chosenPayment} does not exceed stored Qi in any pool, has the exact
+     * total amount required by {@code cost}, and admits a valid simultaneous assignment for all terms.
+     */
+    public boolean isValidPayment(List<QiCostTerm> cost, Map<Element, Integer> chosenPayment) {
+        Objects.requireNonNull(cost, "cost must not be null");
+        Objects.requireNonNull(chosenPayment, "chosenPayment must not be null");
+        int[] paymentArray = new int[ELEMENTS.length];
+        long providedTotal = 0;
+        for (Map.Entry<Element, Integer> entry : chosenPayment.entrySet()) {
+            int amt = entry.getValue();
+            if (amt < 0) {
+                return false;
+            }
+            Element element = entry.getKey();
+            if (pools.get(element) < amt) {
+                return false;
+            }
+            paymentArray[element.ordinal()] = amt;
+            providedTotal += amt;
+        }
+        long requiredTotal = 0;
+        for (QiCostTerm term : cost) {
+            requiredTotal += term.amount();
+        }
+        if (providedTotal != requiredTotal) {
+            return false;
+        }
+        if (cost.isEmpty()) {
+            return true;
+        }
+        return solvePayment(cost, paymentArray).isPresent();
+    }
+
+    /**
+     * Spends Qi satisfying {@code cost}. If {@code chosenPayment} is provided, validates that it
+     * satisfies all cost terms simultaneously and deducts that exact payment; otherwise computes
+     * and deducts a deterministic valid payment.
+     */
+    public Map<Element, Integer> spend(List<QiCostTerm> cost, Map<Element, Integer> chosenPayment) {
+        Objects.requireNonNull(cost, "cost must not be null");
+        if (cost.isEmpty()) {
+            if (chosenPayment != null && !isValidPayment(cost, chosenPayment)) {
+                throw new IllegalArgumentException("Non-empty payment provided for 0-cost ability");
+            }
+            return Map.of();
+        }
+        Map<Element, Integer> toSpend;
+        if (chosenPayment != null) {
+            if (!isValidPayment(cost, chosenPayment)) {
+                throw new IllegalArgumentException("Chosen Qi payment does not satisfy ability cost terms");
+            }
+            EnumMap<Element, Integer> normalized = new EnumMap<>(Element.class);
+            for (Map.Entry<Element, Integer> entry : chosenPayment.entrySet()) {
+                if (entry.getValue() > 0) {
+                    normalized.put(entry.getKey(), entry.getValue());
                 }
             }
+            toSpend = Map.copyOf(normalized);
+        } else {
+            toSpend = findValidPayment(cost)
+                .orElseThrow(() -> new IllegalStateException("Insufficient Qi to pay ability cost"));
         }
-        return Map.copyOf(spent);
+        for (Map.Entry<Element, Integer> entry : toSpend.entrySet()) {
+            Element element = entry.getKey();
+            pools.put(element, pools.get(element) - entry.getValue());
+        }
+        return toSpend;
+    }
+
+    private int[] currentPoolArray() {
+        int[] available = new int[ELEMENTS.length];
+        for (int i = 0; i < ELEMENTS.length; i++) {
+            available[i] = pools.get(ELEMENTS[i]);
+        }
+        return available;
+    }
+
+    private static Optional<Map<Element, Integer>> solvePayment(List<QiCostTerm> cost, int[] available) {
+        int[] fixed = new int[ELEMENTS.length];
+        List<SingleElementCost> singleTerms = new ArrayList<>();
+        long anyTotal = 0;
+        long totalSingle = 0;
+
+        for (QiCostTerm term : cost) {
+            if (term instanceof ElementCost ec) {
+                fixed[ec.element().ordinal()] += ec.amount();
+            } else if (term instanceof SingleElementCost sc) {
+                singleTerms.add(sc);
+                totalSingle += sc.amount();
+            } else if (term instanceof AnyCost ac) {
+                anyTotal += ac.amount();
+            }
+        }
+
+        if (singleTerms.size() > ELEMENTS.length) {
+            return Optional.empty();
+        }
+
+        int[] remaining = new int[ELEMENTS.length];
+        long totalRemaining = 0;
+        for (int i = 0; i < ELEMENTS.length; i++) {
+            if (available[i] < fixed[i]) {
+                return Optional.empty();
+            }
+            remaining[i] = available[i] - fixed[i];
+            totalRemaining += remaining[i];
+        }
+
+        if (totalRemaining < totalSingle + anyTotal) {
+            return Optional.empty();
+        }
+
+        int[] singleAssignments = new int[singleTerms.size()];
+        boolean[] usedBySingle = new boolean[ELEMENTS.length];
+        if (!assignSingleTerms(singleTerms, 0, remaining, usedBySingle, singleAssignments)) {
+            return Optional.empty();
+        }
+
+        // Build concrete payment map: fixed + singleAssignments + deterministic ANY allocation from remaining.
+        int[] spent = fixed.clone();
+        for (int i = 0; i < singleTerms.size(); i++) {
+            spent[singleAssignments[i]] += singleTerms.get(i).amount();
+        }
+        long anyLeft = anyTotal;
+        for (int i = 0; i < ELEMENTS.length && anyLeft > 0; i++) {
+            int take = (int) Math.min(remaining[i], anyLeft);
+            if (take > 0) {
+                spent[i] += take;
+                remaining[i] -= take;
+                anyLeft -= take;
+            }
+        }
+        if (anyLeft > 0) {
+            return Optional.empty();
+        }
+
+        EnumMap<Element, Integer> payment = new EnumMap<>(Element.class);
+        for (int i = 0; i < ELEMENTS.length; i++) {
+            if (spent[i] > 0) {
+                payment.put(ELEMENTS[i], spent[i]);
+            }
+        }
+        return Optional.of(Map.copyOf(payment));
+    }
+
+    private static boolean assignSingleTerms(
+        List<SingleElementCost> terms,
+        int index,
+        int[] remaining,
+        boolean[] usedBySingle,
+        int[] assignments
+    ) {
+        if (index == terms.size()) {
+            return true;
+        }
+        SingleElementCost term = terms.get(index);
+        for (int e = 0; e < ELEMENTS.length; e++) {
+            if (usedBySingle[e] || term.excludeElements().contains(ELEMENTS[e])) {
+                continue;
+            }
+            if (remaining[e] >= term.amount()) {
+                usedBySingle[e] = true;
+                remaining[e] -= term.amount();
+                assignments[index] = e;
+                if (assignSingleTerms(terms, index + 1, remaining, usedBySingle, assignments)) {
+                    return true;
+                }
+                remaining[e] += term.amount();
+                usedBySingle[e] = false;
+            }
+        }
+        return false;
     }
 
     /**

@@ -1,6 +1,6 @@
 # Implementation Plan: Card-Based Roguelite Core Engine & libGDX Frontend
 
-This roadmap turns the requirements in [spec.md](./spec.md) into an incremental, testable core engine (Phases 1–4 and Phase 6), with a lightweight multi-module Gradle & libGDX setup step in Phase 5, a dedicated graphical frontend phase using **libGDX (Java, LWJGL3 desktop)** in Phase 7, and final end-to-end integration and validation in Phase 8. Authored narrative content and advanced enemy decision-making remain out of scope.
+This roadmap turns the requirements in [spec.md](./spec.md) into an incremental, testable core engine (Phases 1–4 and Phase 6), with a lightweight multi-module Gradle & libGDX setup step in Phase 5, localization foundations in Phase 7, a dedicated graphical frontend phase using **libGDX (Java, LWJGL3 desktop)** in Phase 8, and final end-to-end integration and validation in Phase 9. Authored narrative content and advanced enemy decision-making remain out of scope.
 
 **Pause-and-ask rule:** Items marked as intentionally unresolved in [spec.md](./spec.md) or [QUESTION.md](./QUESTION.md) are implementation gates. Before implementing one, stop, alert the user with the specific decision needed, and wait. Do not invent defaults or proceed with the affected behavior. Deferred items are marked: “we will discuss this further when it is time to implement, or if the user asks.”
 
@@ -63,7 +63,7 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 - [x] Split the project into a multi-module Gradle build with a headless `:engine` module (all existing `karmic.*` core code and JUnit tests, zero libGDX dependencies) and a `:desktop` module depending on `:engine` and libGDX (LWJGL3).
 - [x] Verify `data/` and `logs/` path resolution across modules so `EngineDataBootstrap` and all existing unit/verification tests continue to pass unchanged.
 - [x] Verify local JDK / Java 25 toolchain compatibility with Gradle and libGDX (LWJGL3).
-- [x] Add a minimal libGDX desktop smoke-test launcher that opens a blank window and cleanly invokes engine bootstrap—keeping actual UI screens, art, shaders, and VFX deferred until Phase 7.
+- [x] Add a minimal libGDX desktop smoke-test launcher that opens a blank window and cleanly invokes engine bootstrap—keeping actual UI screens, art, shaders, and VFX deferred until Phase 8.
 
 **Exit:** Multi-module Gradle builds cleanly, all existing engine tests pass in `:engine`, and `:desktop` launches a minimal libGDX window connected to `:engine` with the headless boundary enforced by Gradle.
 
@@ -76,17 +76,29 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 - [x] Implement turn-start and turn-end sequences in their specified order, including status timing, Block halving, Qi draws, lingering effects, and early abort on defeat.
 - [x] Add status stack limits and the specified potency/duration behaviors. Keep status damage distinct from Attack and Effect Damage; implement pre-Block `ON_DAMAGE_TAKEN_BLOCK` and post-Block `ON_DAMAGE_TAKEN` events.
 - [x] Resolve Active and Passive abilities through registered effects; apply Attack/Defend modifier zones and final rounding, and implement Effect Damage and direct HP changes according to their separate rules.
+- [x] Add optional ID-based previous-ability bonus effects to Active Ability content, validating their registered effect references. Track each combatant's last successfully activated Active Ability independently across turns within a combat; do not update it for passives or failed activations. Resolve normal effects before matching bonus effects and test turn boundaries, combat resets, and independent combatants.
 - [x] Add lingering-effect stacking, conditions, expiration, charge/duration updates, combat cleanup, and trigger-chain safeguards.
 - [x] Implement baseline enemy turns using legal affordable abilities and the defined random selection behavior; handle combat victory, defeat, revives, and explicit win conditions.
-- [x] Implement the five defined ability targeting rules; pause before implementing ability priority or further enemy AI behavior. we will discuss this further when it is time to implement, or if the user asks.
+- [x] Implement the five defined ability targeting rules and data-driven enemy AI (`data/enemies.json` templates with optional `"ai"` state machines, `RANDOM`/`PRIORITY`/`WEIGHTED` selection, multi-card combos with sequential Qi payment planning, declarative `when` conditions, and targeting policies, falling back to baseline random selection when `"ai"` is empty).
 - [x] Emit immutable combat state snapshots and an ordered presentation event stream (e.g., turn shifts, Qi draws, ability activations, damage/block, status changes, lingering triggers) so the libGDX frontend can animate combat step-by-step while keeping core combat headless and deterministic.
 - [ ] Pause and ask before implementing difficulty-modifier content/effects or behavior that depends on the remaining `"TODO"` tuning values.
 
 **Exit:** Combat outcomes, event order, resource changes, defeat conditions, trigger behavior, and presentation events match the written rules and focused acceptance tests.
 
-## Phase 7 — Build the libGDX graphical frontend (Desktop)
+## Phase 7 — Establish localization foundations
+
+- [x] Implement a central localization service using UTF-8 locale files and stable, namespaced content keys such as `enemy.1.name` and `ability.basic_attack.name`; keep gameplay identifiers and rules independent of displayed text.
+- [x] Retain existing English content `name` fields as the initial English source during migration. Fall back to English for missing translations, flag missing translation keys, and report missing English source text.
+- [x] Support parameterized complete messages and language-appropriate plural handling for future UI labels, descriptions, and dialogue.
+- [x] Add focused tests for translated content lookup, English fallback, missing-key reporting, and unchanged gameplay IDs and behavior.
+- [x] Prepare frontend integration for translated text expansion and language-appropriate font glyph coverage, so adding a language primarily requires translations and any necessary font assets.
+
+**Exit:** Player-visible text can be resolved independently of gameplay IDs, with English fallback and diagnostics for missing text; the frontend can build on these foundations.
+
+## Phase 8 — Build the libGDX graphical frontend (Desktop)
 
 - [ ] Build the 2D rendering, asset, and VFX foundation: fixed virtual resolution (`1920×1080` via `ExtendViewport`/`FitViewport`), `gdx-freetype` (or MSDF) crisp fonts, central `AssetManager` with strict OpenGL resource `.dispose()` management, `SpriteBatch`, TextureAtlases, custom GLSL shaders (e.g., ink-wash / scroll / elemental aura styling), particle emitters (5-element Wu Xing Qi and hit effects), smooth tweening, floating combat numbers, and audio hooks.
+- [ ] Integrate the localization service into player-visible UI and dialogue, add persistent language selection, and ensure layouts and fonts accommodate supported languages and text expansion.
 - [ ] Implement a reusable placeholder graphic renderer for unauthored icons, sprites, and backgrounds: a white box displaying the graphic's name as text, designed for drop-in replacement once final TextureAtlas art is added.
 - [ ] Set up disciplined Scene2D `Stage` / `InputMultiplexer` modal input isolation (so Reward, Breakthrough, Dialogue, Tooltip, and Pause overlays block clicks to the map/arena underneath) plus animation speed controls (1× / 2× / Fast Mode) and click-to-skip dialogue.
 - [ ] Implement Title, Settings, Meta-Progression & Pre-Run Setup screens: Title Screen with a **"Continue Run"** entry point wired to `InProgressRunRecord`, persistent `settings.json` (windowed/fullscreen, resolution, audio volume, animation speed) stored alongside save data, zoomable/pannable prerequisite Upgrade Tree (`ShapeDrawer` + Scene2D), Karma/Destiny HUD, Difficulty Modifier toggles, 100-run + favorited Run History viewer, and Wu Xing Spirit Root + Talent roll/lock UI.
@@ -96,7 +108,7 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 
 **Exit:** The full game loop is playable in a polished, animated libGDX desktop client with zero rendering dependencies leaking into the headless core engine.
 
-## Phase 8 — Integrate, validate, and document
+## Phase 9 — Integrate, validate, and document
 
 - [ ] Connect pre-run setup, map progression, node rewards, Breakthroughs, loadouts, and combat into one run lifecycle.
 - [ ] Cover every acceptance criterion in `spec.md`, including exact math, scheduling, turn ordering, persistence/history, reroll weighting/costs, backup rewards when defined, warning logging, and Breakthrough HP/slot updates.

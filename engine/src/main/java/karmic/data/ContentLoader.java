@@ -6,7 +6,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
+import karmic.engine.EngineContracts.BonusEffects;
 import karmic.engine.EngineContracts.EffectDefinition;
+import karmic.engine.EngineContracts.EffectInvocation;
+import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.QiCostTerm;
+import karmic.engine.EngineContracts.PreviousAbilityCondition;
+import karmic.engine.EngineContracts.PreviousAbilityConditionType;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.EngineContracts.Talent;
 import karmic.engine.EffectRegistry;
@@ -17,8 +23,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public final class ContentLoader {
@@ -90,8 +100,11 @@ public final class ContentLoader {
             JsonNode entry = entries.get(index);
             String id = textualField(entry, "id");
             String name = textualField(entry, "name");
-            List<String> effects = effectIds(entry, "effects");
-            String issue = commonDefinitionIssue(id, name, effects);
+            List<EffectInvocation> effects = parseAbilityEffects(source, location, entry);
+            List<String> effectIdList = effects == null
+                ? null
+                : effects.stream().map(EffectInvocation::effectId).toList();
+            String issue = commonDefinitionIssue(id, name, effectIdList);
             AbilityType type = null;
             if (issue == null) {
                 type = enumValue(entry, "type", AbilityType.class);
@@ -99,25 +112,54 @@ public final class ContentLoader {
                     issue = "type must be ACTIVE or PASSIVE";
                 }
             }
-            Integer cost = null;
+            List<QiCostTerm> cost = null;
             if (issue == null) {
                 cost = parseCost(source, location, entry.get("cost"));
                 if (cost == null) {
-                    issue = "cost must be a non-negative integer";
+                    issue = "cost must be an array of valid QiCostTerm entries";
                 }
             }
             Set<TargetingRule> targetingRules = null;
             if (issue == null) {
                 targetingRules = targetingRules(entry.get("targetingRules"));
-                if (targetingRules == null || targetingRules.isEmpty()) {
-                    issue = "targetingRules must contain one or more valid targeting rules";
+                if (targetingRules == null) {
+                    issue = "targetingRules must be an array of valid targeting rules";
                 }
             }
-            if (issue == null && type == AbilityType.PASSIVE && cost != 0) {
-                issue = "PASSIVE Abilities must have a cost of zero";
+            String icon = null;
+            if (issue == null && entry != null && entry.isObject() && entry.has("icon") && !entry.get("icon").isNull()) {
+                icon = textualField(entry, "icon");
+                if (icon == null || icon.isBlank()) {
+                    issue = "icon must be a non-empty string when provided";
+                }
+            }
+            if (issue == null && type == AbilityType.PASSIVE && !cost.isEmpty()) {
+                issue = "PASSIVE Abilities must have an empty cost";
             }
             if (issue == null) {
-                issue = unknownEffect(effects, abilityEffects.ids());
+                issue = unknownEffect(effectIdList, abilityEffects.ids());
+            }
+            BonusEffects bonusEffects = null;
+            if (issue == null && entry.has("bonusEffects")) {
+                JsonNode bonus = entry.get("bonusEffects");
+                String previousId = textualField(bonus, "previousAbilityId");
+                List<PreviousAbilityCondition> conditions = parsePreviousAbilityConditions(bonus);
+                List<EffectInvocation> bonusInvocations = parseAbilityEffects(source, location + ".bonusEffects", bonus);
+                if (type != AbilityType.ACTIVE) {
+                    issue = "bonusEffects are only allowed on ACTIVE Abilities";
+                } else if (bonus == null || !bonus.isObject()
+                    || (bonus.has("previousAbilityId") && (previousId == null || previousId.isBlank()))
+                    || conditions == null || (previousId == null && conditions.isEmpty())
+                    || bonusInvocations == null || bonusInvocations.isEmpty()) {
+                    issue = "bonusEffects must contain valid previous ability conditions and one or more valid effects";
+                } else {
+                    issue = unknownEffect(
+                        bonusInvocations.stream().map(EffectInvocation::effectId).toList(), abilityEffects.ids()
+                    );
+                    if (issue == null) {
+                        bonusEffects = new BonusEffects(previousId, conditions, bonusInvocations);
+                    }
+                }
             }
             if (issue == null && !validIds.add(id)) {
                 issue = "duplicate Ability ID among valid entries";
@@ -126,9 +168,29 @@ public final class ContentLoader {
                 invalid.add(invalidate(source, location, id, issue));
                 continue;
             }
-            valid.add(new Ability(id, name, type, cost, targetingRules, effects));
+            valid.add(new Ability(id, name, type, cost, targetingRules, effects, icon, bonusEffects));
         }
         return new ContentLoadResult<>(valid, invalid);
+    }
+
+    private static List<PreviousAbilityCondition> parsePreviousAbilityConditions(JsonNode bonus) {
+        if (bonus == null || !bonus.isObject() || !bonus.has("conditions")) {
+            return List.of();
+        }
+        JsonNode conditions = bonus.get("conditions");
+        if (!conditions.isArray() || conditions.isEmpty()) {
+            return null;
+        }
+        List<PreviousAbilityCondition> result = new ArrayList<>();
+        for (JsonNode condition : conditions) {
+            PreviousAbilityConditionType type = enumValue(condition, "type", PreviousAbilityConditionType.class);
+            String value = textualField(condition, "value");
+            if (type == null || value == null || value.isBlank()) {
+                return null;
+            }
+            result.add(new PreviousAbilityCondition(type, value));
+        }
+        return List.copyOf(result);
     }
 
     private JsonNode readEntries(Path source, String property) throws IOException {
@@ -152,6 +214,74 @@ public final class ContentLoader {
         }
         JsonNode value = entry.get(name);
         return value != null && value.isTextual() ? value.textValue().trim() : null;
+    }
+
+    private List<EffectInvocation> parseAbilityEffects(
+        Path source,
+        String location,
+        JsonNode entry
+    ) throws IOException {
+        if (entry == null || !entry.isObject() || !entry.path("effects").isArray()) {
+            return null;
+        }
+        JsonNode array = entry.path("effects");
+        List<EffectInvocation> invocations = new ArrayList<>(array.size());
+        for (int index = 0; index < array.size(); index++) {
+            JsonNode item = array.get(index);
+            if (item == null) {
+                return null;
+            }
+            if (item.isTextual()) {
+                String id = item.textValue().trim();
+                if (id.isBlank()) {
+                    return null;
+                }
+                invocations.add(EffectInvocation.of(id));
+            } else if (item.isObject()) {
+                String id = textualField(item, "id");
+                if (id == null || id.isBlank()) {
+                    return null;
+                }
+                Map<String, Object> params = new LinkedHashMap<>();
+                var fields = item.fields();
+                while (fields.hasNext()) {
+                    var field = fields.next();
+                    String key = field.getKey();
+                    if ("id".equals(key)) {
+                        continue;
+                    }
+                    JsonNode val = field.getValue();
+                    if (val.isNumber()) {
+                        double numeric = val.doubleValue();
+                        boolean nonFinite = !Double.isFinite(numeric);
+                        numeric = NumericValues.finiteOrMaximum(
+                            numeric,
+                            Integer.MAX_VALUE,
+                            warningLog,
+                            source.toString(),
+                            location + ".effects[" + index + "]." + key
+                        );
+                        if (nonFinite) {
+                            params.put(key, Integer.MAX_VALUE);
+                        } else if (val.isIntegralNumber() && numeric >= Integer.MIN_VALUE && numeric <= Integer.MAX_VALUE) {
+                            params.put(key, (int) numeric);
+                        } else {
+                            params.put(key, numeric);
+                        }
+                    } else if (val.isTextual()) {
+                        params.put(key, val.textValue());
+                    } else if (val.isBoolean()) {
+                        params.put(key, val.booleanValue());
+                    } else if (!val.isNull()) {
+                        return null;
+                    }
+                }
+                invocations.add(EffectInvocation.of(id, params));
+            } else {
+                return null;
+            }
+        }
+        return invocations;
     }
 
     private static List<String> effectIds(JsonNode entry, String name) {
@@ -190,22 +320,91 @@ public final class ContentLoader {
         return null;
     }
 
-    private Integer parseCost(Path source, String location, JsonNode value) throws IOException {
+    private List<QiCostTerm> parseCost(Path source, String location, JsonNode value) throws IOException {
+        if (value == null || !value.isArray()) {
+            return null;
+        }
+        List<QiCostTerm> terms = new ArrayList<>(value.size());
+        for (int index = 0; index < value.size(); index++) {
+            String termLocation = location + ".cost[" + index + "]";
+            JsonNode termNode = value.get(index);
+            if (termNode == null || !termNode.isObject()) {
+                return null;
+            }
+            String kind = textualField(termNode, "kind");
+            Integer amount = parsePositiveAmount(source, termLocation + ".amount", termNode.get("amount"));
+            if (kind == null || amount == null) {
+                return null;
+            }
+            switch (kind) {
+                case "ELEMENT" -> {
+                    Element element = parseElement(termNode.get("element"));
+                    if (element == null) {
+                        return null;
+                    }
+                    terms.add(QiCostTerm.element(element, amount));
+                }
+                case "SINGLE_ELEMENT" -> {
+                    Set<Element> excluded = parseExcludeElements(termNode.get("excludeElements"));
+                    if (excluded == null) {
+                        return null;
+                    }
+                    terms.add(QiCostTerm.singleElement(amount, excluded));
+                }
+                case "ANY" -> terms.add(QiCostTerm.any(amount));
+                default -> {
+                    return null;
+                }
+            }
+        }
+        return List.copyOf(terms);
+    }
+
+    private Integer parsePositiveAmount(Path source, String location, JsonNode value) throws IOException {
         if (value == null || !value.isNumber()) {
             return null;
         }
         double numericValue = value.doubleValue();
         boolean nonFinite = !Double.isFinite(numericValue);
         numericValue = NumericValues.finiteOrMaximum(
-            numericValue, Integer.MAX_VALUE, warningLog, source.toString(), location + ".cost"
+            numericValue, Integer.MAX_VALUE, warningLog, source.toString(), location
         );
         if (nonFinite) {
             return Integer.MAX_VALUE;
         }
-        if (!value.isIntegralNumber() || numericValue < 0 || numericValue > Integer.MAX_VALUE) {
+        if (!value.isIntegralNumber() || numericValue < 1 || numericValue > Integer.MAX_VALUE) {
             return null;
         }
         return (int) numericValue;
+    }
+
+    private static Element parseElement(JsonNode node) {
+        if (node == null || !node.isTextual()) {
+            return null;
+        }
+        try {
+            return Element.valueOf(node.textValue().trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private static Set<Element> parseExcludeElements(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return Set.of();
+        }
+        if (!node.isArray()) {
+            return null;
+        }
+        EnumSet<Element> excluded = EnumSet.noneOf(Element.class);
+        for (JsonNode item : node) {
+            Element element = parseElement(item);
+            if (element == null) {
+                return null;
+            }
+            excluded.add(element);
+        }
+        return Set.copyOf(excluded);
     }
 
     private static <E extends Enum<E>> E enumValue(JsonNode entry, String key, Class<E> enumType) {
@@ -221,8 +420,14 @@ public final class ContentLoader {
     }
 
     private static Set<TargetingRule> targetingRules(JsonNode value) {
-        if (value == null || !value.isArray()) {
+        if (value == null || value.isNull()) {
+            return Set.of(TargetingRule.SELF);
+        }
+        if (!value.isArray()) {
             return null;
+        }
+        if (value.isEmpty()) {
+            return Set.of(TargetingRule.SELF);
         }
         Set<TargetingRule> result = new HashSet<>();
         for (JsonNode item : value) {

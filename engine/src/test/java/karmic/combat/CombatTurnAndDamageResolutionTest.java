@@ -12,7 +12,10 @@ import karmic.combat.EnemyEncounterModels.PlayerCombatSetup;
 import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
+import karmic.engine.EngineContracts.BonusEffects;
+import karmic.engine.EngineContracts.EffectInvocation;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.GameRandom;
 import karmic.engine.WarningLog;
@@ -34,6 +37,190 @@ import static org.junit.jupiter.api.Assertions.*;
 class CombatTurnAndDamageResolutionTest {
 
     private static final CombatConfig DEFAULT_CONFIG = new CombatConfig(10, 10, 1024, 65535);
+
+    @Test
+    void nextAttackDamageStacksAcrossTurnsAndExpiresAfterAllHitsAndTargets() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        Ability buff = new Ability("buff", "Buff", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("apply_lingering", Map.of("lingeringId", "next_attack_damage"))));
+        Ability poke = new Ability("poke", "Poke", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("effect_damage", Map.of("amount", 1))));
+        Ability sweep = new Ability("sweep", "Sweep", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ENEMIES),
+            List.of(EffectInvocation.of("attack", Map.of("amount", 3)),
+                EffectInvocation.of("attack", Map.of("amount", 1))),
+            null, new BonusEffects("poke", List.of(EffectInvocation.of("attack", Map.of("amount", 2)))));
+        Ability enemyAttack = new Ability("enemy_attack", "Attack", AbilityType.ACTIVE, List.of(QiCostTerm.any(1)),
+            Set.of(TargetingRule.TARGET_ENEMY), List.of(EffectInvocation.of("attack", Map.of("amount", 1))));
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, List.of(buff, poke, sweep), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(
+            1, "Enemy", 60, 100, Map.of(Element.FIRE, 1), 1, List.of(enemyAttack), List.of()
+        );
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Next Attack", 1, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(7), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("buff", null);
+        session.activatePlayerAbility("buff", null);
+        session.activatePlayerAbility("poke", 1);
+        assertEquals(59, session.participant(1).currentHp());
+        assertEquals(2, session.player().lingeringEffects().get(0).stacks());
+
+        session.endPlayerTurn();
+        session.executeCurrentEnemyTurn();
+        session.executeCurrentEnemyTurn();
+        assertEquals(48, session.player().currentHp());
+        assertEquals(2, session.player().lingeringEffects().get(0).stacks());
+
+        session.activatePlayerAbility("sweep", null);
+        assertEquals(47, session.participant(1).currentHp());
+        assertEquals(48, session.participant(2).currentHp());
+        assertTrue(session.player().lingeringEffects().isEmpty());
+        assertEquals(1, session.presentationEvents().stream()
+            .filter(CombatPresentationEvent.LingeringEffectExpired.class::isInstance)
+            .map(CombatPresentationEvent.LingeringEffectExpired.class::cast)
+            .filter(event -> event.effectId().equals("next_attack_damage")).count());
+
+        session.activatePlayerAbility("sweep", null);
+        assertEquals(43, session.participant(1).currentHp());
+        assertEquals(44, session.participant(2).currentHp());
+    }
+
+    @Test
+    void nextAttackDamageAddsAfterAttackMultipliers() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        Ability weaken = new Ability("weaken", "Weaken", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("apply_status", Map.of("statusId", "vulnerable", "stacks", 1))));
+        Ability buff = new Ability("buff", "Buff", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("apply_lingering", Map.of("lingeringId", "next_attack_damage"))));
+        Ability attack = new Ability("attack", "Attack", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("attack", Map.of("amount", 2))));
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, List.of(weaken, buff, attack), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Enemy", 50, 10, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Attack Modifier", 1, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(7), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("weaken", 1);
+        session.activatePlayerAbility("buff", null);
+        session.activatePlayerAbility("attack", 1);
+        assertEquals(47, session.participant(1).currentHp());
+    }
+
+    @Test
+    void attacksFromLingeringTriggersDoNotConsumeTheNextAttackCardBonus() {
+        CombatLingeringEffect retaliation = new CombatLingeringEffect() {
+            @Override public String id() { return "retaliation"; }
+            @Override public String triggerEvent() { return CombatEvents.ON_BLOCK_GAINED; }
+            @Override public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                if (payload instanceof CombatEvents.BlockGainedPayload block
+                    && block.targetEntityId() == context.ownerEntityId()) {
+                    context.dealAttackDamage(context.ownerEntityId(), 1, 1);
+                }
+            }
+        };
+        var defaults = BuiltInCombatEffects.defaultDefinitions();
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(
+            defaults.immediate(), List.of(BuiltInCombatEffects.nextAttackDamage(), retaliation),
+            defaults.status(), defaults.runStart(), defaults.upgradeAndModifier()
+        ));
+        Ability setup = new Ability("setup", "Setup", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("apply_lingering", Map.of("lingeringId", "next_attack_damage")),
+                EffectInvocation.of("retaliation")));
+        Ability defend = new Ability("defend", "Defend", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("defend", Map.of("amount", 1))));
+        Ability attack = new Ability("attack", "Attack", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("attack", Map.of("amount", 1))));
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, List.of(setup, defend, attack), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Enemy", 50, 10, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Retaliation", 1, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(7), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("setup", null);
+        session.activatePlayerAbility("defend", null);
+        assertEquals(48, session.participant(1).currentHp());
+        assertTrue(session.player().lingeringEffects().stream()
+            .anyMatch(effect -> effect.effectId().equals("next_attack_damage")));
+        session.activatePlayerAbility("attack", 1);
+        assertEquals(46, session.participant(1).currentHp());
+        assertFalse(session.player().lingeringEffects().stream()
+            .anyMatch(effect -> effect.effectId().equals("next_attack_damage")));
+    }
+
+    @Test
+    void previousAbilityBonusesPersistAcrossTurnsAndAreIndependentForEachCombatant() {
+        List<String> effects = new ArrayList<>();
+        CombatEffects.CombatImmediateEffect record = new CombatEffects.CombatImmediateEffect() {
+            @Override public String id() { return "record"; }
+            @Override public void execute(CombatEffects.CombatEffectContext context) {
+                effects.add(context.sourceEntityId() + ":" + context.params().get("label"));
+            }
+        };
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(List.of(record), List.of(), List.of(), List.of(), List.of()));
+        Ability starter = new Ability("starter", "Starter", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "starter"))));
+        Ability combo = new Ability("combo", "Combo", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "normal"))),
+            null, new BonusEffects("starter", List.of(EffectInvocation.of("record", Map.of("label", "bonus")))));
+        Ability enemyAbility = new Ability("enemy", "Enemy", AbilityType.ACTIVE, List.of(QiCostTerm.any(1)),
+            Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "enemy"))),
+            null, new BonusEffects("enemy", List.of(EffectInvocation.of("record", Map.of("label", "enemy bonus")))));
+        Ability passive = new Ability("passive", "Passive", AbilityType.PASSIVE, List.of(),
+            Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "passive"))));
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, List.of(starter, combo), List.of(passive)
+        );
+        EnemyTemplate enemy = new EnemyTemplate(
+            1, "Enemy", 50, 100, Map.of(Element.FIRE, 1), 1, List.of(enemyAbility), List.of()
+        );
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Combo Test", 1, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(7), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        effects.clear();
+        session.activatePlayerAbility("combo", null);
+        assertEquals(List.of("0:normal"), effects);
+        session.activatePlayerAbility("starter", null);
+        assertThrows(IllegalArgumentException.class, () -> session.activatePlayerAbility("combo", 1));
+        session.endPlayerTurn();
+        session.executeCurrentEnemyTurn();
+        session.activatePlayerAbility("combo", null);
+        session.activatePlayerAbility("combo", null);
+        assertEquals(List.of("0:normal", "0:starter", "1:enemy", "0:normal", "0:bonus", "0:normal"), effects);
+        session.endPlayerTurn();
+        session.executeCurrentEnemyTurn();
+        assertEquals(List.of("1:enemy", "1:enemy bonus"), effects.subList(effects.size() - 2, effects.size()));
+
+        CombatSession nextCombat = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(7), player, encounter, Map.of(1, enemy)
+        );
+        nextCombat.startCombat();
+        effects.clear();
+        nextCombat.activatePlayerAbility("combo", null);
+        assertEquals(List.of("0:normal"), effects);
+    }
 
     @Test
     void turnStartSequenceExecutesPoisonBlockHalveQiDrawAndTurnStartLingeringInExactOrder() {
@@ -106,15 +293,15 @@ class CombatTurnAndDamageResolutionTest {
             List.of()
         ));
 
-        Ability passives = new Ability(
-            "p_setup", "Setup", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF),
+        Ability passives = Ability.withEffectIds(
+            "p_setup", "Setup", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF),
             List.of("track_damage_taken", "track_damage_dealt", "turn_start_ping")
         );
-        Ability defend10 = new Ability(
-            "a_defend", "Defend 10", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF), List.of("defend_10")
+        Ability defend10 = Ability.withEffectIds(
+            "a_defend", "Defend 10", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of("defend_10")
         );
-        Ability selfPoison = new Ability(
-            "a_poison", "Self Poison", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF), List.of("apply_poison_3")
+        Ability selfPoison = Ability.withEffectIds(
+            "a_poison", "Self Poison", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of("apply_poison_3")
         );
 
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -209,14 +396,14 @@ class CombatTurnAndDamageResolutionTest {
             List.of()
         ));
 
-        Ability passiveMod = new Ability(
-            "p_mod", "Mod", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("zone_mod")
+        Ability passiveMod = Ability.withEffectIds(
+            "p_mod", "Mod", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of("zone_mod")
         );
-        Ability applyVuln = new Ability(
-            "a_vuln", "Vuln", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("apply_vuln_2")
+        Ability applyVuln = Ability.withEffectIds(
+            "a_vuln", "Vuln", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("apply_vuln_2")
         );
-        Ability strike5 = new Ability(
-            "a_strike", "Strike 5", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_5")
+        Ability strike5 = Ability.withEffectIds(
+            "a_strike", "Strike 5", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("atk_5")
         );
 
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -291,18 +478,18 @@ class CombatTurnAndDamageResolutionTest {
             List.of()
         ));
 
-        Ability enemyPassives = new Ability(
-            "p_enemy", "Listen", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF),
+        Ability enemyPassives = Ability.withEffectIds(
+            "p_enemy", "Listen", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF),
             List.of("pre_block", "post_block")
         );
-        Ability applyVuln = new Ability(
-            "a_vuln", "Vuln", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("apply_vuln_2")
+        Ability applyVuln = Ability.withEffectIds(
+            "a_vuln", "Vuln", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("apply_vuln_2")
         );
-        Ability effectDmg = new Ability(
-            "a_eff", "Effect 10", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("eff_dmg_10")
+        Ability effectDmg = Ability.withEffectIds(
+            "a_eff", "Effect 10", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("eff_dmg_10")
         );
-        Ability directLoss = new Ability(
-            "a_direct", "Direct 7", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("direct_loss_7")
+        Ability directLoss = Ability.withEffectIds(
+            "a_direct", "Direct 7", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("direct_loss_7")
         );
 
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -381,11 +568,11 @@ class CombatTurnAndDamageResolutionTest {
             List.of()
         ));
 
-        Ability passivePreserve = new Ability(
-            "p_preserve", "Preserve Fire", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("preserve_fire_1t")
+        Ability passivePreserve = Ability.withEffectIds(
+            "p_preserve", "Preserve Fire", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of("preserve_fire_1t")
         );
-        Ability setup = new Ability(
-            "a_setup", "Setup", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF),
+        Ability setup = Ability.withEffectIds(
+            "a_setup", "Setup", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
             List.of("gain_fire", "gain_water", "apply_vuln_2")
         );
 
@@ -463,14 +650,14 @@ class CombatTurnAndDamageResolutionTest {
             List.of()
         ));
 
-        Ability passiveRevive = new Ability(
-            "p_revive", "Phoenix", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("phoenix_revive")
+        Ability passiveRevive = Ability.withEffectIds(
+            "p_revive", "Phoenix", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of("phoenix_revive")
         );
-        Ability selfLethal = new Ability(
-            "a_lethal", "Lethal", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF), List.of("lethal_self")
+        Ability selfLethal = Ability.withEffectIds(
+            "a_lethal", "Lethal", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of("lethal_self")
         );
-        Ability hugePoison = new Ability(
-            "a_poison", "Huge Poison", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("huge_poison")
+        Ability hugePoison = Ability.withEffectIds(
+            "a_poison", "Huge Poison", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("huge_poison")
         );
 
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -553,9 +740,9 @@ class CombatTurnAndDamageResolutionTest {
             List.of()
         ));
 
-        Ability passiveBuff = new Ability("p_buff", "Might", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("plus_two_attack"));
-        Ability sweep = new Ability("a_sweep", "Sweep", AbilityType.ACTIVE, 0, Set.of(TargetingRule.ALL_ENEMIES), List.of("sweep_5"));
-        Ability nanStrike = new Ability("a_nan", "Glitch", AbilityType.ACTIVE, 0, Set.of(TargetingRule.TARGET_ENEMY), List.of("nan_attack"));
+        Ability passiveBuff = Ability.withEffectIds("p_buff", "Might", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of("plus_two_attack"));
+        Ability sweep = Ability.withEffectIds("a_sweep", "Sweep", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ENEMIES), List.of("sweep_5"));
+        Ability nanStrike = Ability.withEffectIds("a_nan", "Glitch", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of("nan_attack"));
 
         PlayerCombatSetup player = new PlayerCombatSetup(
             "Hero", 100, 100, 100.0, Map.of(), 0, List.of(sweep, nanStrike), List.of(passiveBuff)
@@ -569,7 +756,7 @@ class CombatTurnAndDamageResolutionTest {
         WarningLog warningLog = new WarningLog(logPath);
         CombatSession session = new CombatSession(
             DEFAULT_CONFIG, registries, new GameRandom(11L), player, encounter, Map.of(1, mob),
-            Map.of(), Map.of(), warningLog
+            Map.of(), warningLog
         );
         session.startCombat();
 
@@ -650,11 +837,11 @@ class CombatTurnAndDamageResolutionTest {
             List.of()
         ));
 
-        Ability passives = new Ability(
-            "p_all", "Watch", AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF),
+        Ability passives = Ability.withEffectIds(
+            "p_all", "Watch", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF),
             List.of("watch_drawn", "watch_gained", "turn_end_finisher")
         );
-        Ability draw2 = new Ability("a_draw", "Draw 2", AbilityType.ACTIVE, 0, Set.of(TargetingRule.SELF), List.of("draw_2"));
+        Ability draw2 = Ability.withEffectIds("a_draw", "Draw 2", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of("draw_2"));
 
         PlayerCombatSetup player = new PlayerCombatSetup(
             "Hero", 100, 100, 100.0, Map.of(Element.FIRE, 10), 0, List.of(draw2), List.of(passives)

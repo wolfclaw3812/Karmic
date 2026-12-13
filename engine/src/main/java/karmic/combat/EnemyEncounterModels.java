@@ -73,6 +73,7 @@ public final class EnemyEncounterModels {
 
     /**
      * Injectable enemy definition used to instantiate spawned enemy participants.
+     * {@code sprite} and {@code portrait} are optional logical asset keys for frontend rendering.
      */
     public record EnemyTemplate(
         int enemyId,
@@ -82,7 +83,10 @@ public final class EnemyEncounterModels {
         Map<Element, Integer> spiritRoots,
         int baseQiDrawCount,
         List<Ability> activeAbilities,
-        List<Ability> passiveAbilities
+        List<Ability> passiveAbilities,
+        EnemyAiModels.EnemyAiProfile ai,
+        String sprite,
+        String portrait
     ) {
         public EnemyTemplate {
             if (enemyId < 1) {
@@ -98,9 +102,74 @@ public final class EnemyEncounterModels {
             if (baseQiDrawCount < 0) {
                 throw new IllegalArgumentException("baseQiDrawCount must be non-negative");
             }
+            if (sprite != null && sprite.isBlank()) {
+                throw new IllegalArgumentException("sprite must not be blank when provided");
+            }
+            if (portrait != null && portrait.isBlank()) {
+                throw new IllegalArgumentException("portrait must not be blank when provided");
+            }
             spiritRoots = spiritRoots == null ? Map.of() : Map.copyOf(spiritRoots);
             activeAbilities = activeAbilities == null ? List.of() : List.copyOf(activeAbilities);
             passiveAbilities = passiveAbilities == null ? List.of() : List.copyOf(passiveAbilities);
+            ai = ai == null ? EnemyAiModels.EnemyAiProfile.EMPTY : ai;
+        }
+
+        public EnemyTemplate(
+            int enemyId,
+            String name,
+            int maxHp,
+            double speed,
+            Map<Element, Integer> spiritRoots,
+            int baseQiDrawCount,
+            List<Ability> activeAbilities,
+            List<Ability> passiveAbilities,
+            EnemyAiModels.EnemyAiProfile ai
+        ) {
+            this(
+                enemyId,
+                name,
+                maxHp,
+                speed,
+                spiritRoots,
+                baseQiDrawCount,
+                activeAbilities,
+                passiveAbilities,
+                ai,
+                null,
+                null
+            );
+        }
+
+        public EnemyTemplate(
+            int enemyId,
+            String name,
+            int maxHp,
+            double speed,
+            Map<Element, Integer> spiritRoots,
+            int baseQiDrawCount,
+            List<Ability> activeAbilities,
+            List<Ability> passiveAbilities
+        ) {
+            this(
+                enemyId,
+                name,
+                maxHp,
+                speed,
+                spiritRoots,
+                baseQiDrawCount,
+                activeAbilities,
+                passiveAbilities,
+                EnemyAiModels.EnemyAiProfile.EMPTY,
+                null,
+                null
+            );
+        }
+
+        /**
+         * Returns the explicit {@code portrait} asset key if set, otherwise falls back to {@code sprite}.
+         */
+        public String resolvedPortrait() {
+            return portrait != null ? portrait : sprite;
         }
     }
 

@@ -37,6 +37,8 @@ public final class CombatParticipant {
 
     private final List<Ability> activeAbilities;
     private final List<Ability> passiveAbilities;
+    private final EnemyAiModels.EnemyAiProfile aiProfile;
+    private final AiRuntimeState aiState;
     private final LinkedHashMap<String, ActiveStatus> statuses = new LinkedHashMap<>();
     private final List<ActiveLingeringEffect> lingeringEffects = new ArrayList<>();
 
@@ -44,6 +46,7 @@ public final class CombatParticipant {
     private final Map<String, Integer> abilityUsesThisTurn = new HashMap<>();
     private final Map<String, Integer> abilityUsesThisCombat = new HashMap<>();
     private int actionsTakenThisTurn;
+    private String previousActiveAbilityId;
 
     public CombatParticipant(
         int entityId,
@@ -60,6 +63,42 @@ public final class CombatParticipant {
         int maxQiPerElement,
         List<Ability> activeAbilities,
         List<Ability> passiveAbilities
+    ) {
+        this(
+            entityId,
+            slot,
+            side,
+            player,
+            name,
+            enemyTemplateId,
+            currentHp,
+            maxHp,
+            speed,
+            spiritRoots,
+            baseQiDrawCount,
+            maxQiPerElement,
+            activeAbilities,
+            passiveAbilities,
+            EnemyAiModels.EnemyAiProfile.EMPTY
+        );
+    }
+
+    public CombatParticipant(
+        int entityId,
+        int slot,
+        CombatSide side,
+        boolean player,
+        String name,
+        Integer enemyTemplateId,
+        int currentHp,
+        int maxHp,
+        double speed,
+        Map<Element, Integer> spiritRoots,
+        int baseQiDrawCount,
+        int maxQiPerElement,
+        List<Ability> activeAbilities,
+        List<Ability> passiveAbilities,
+        EnemyAiModels.EnemyAiProfile aiProfile
     ) {
         this.entityId = entityId;
         this.slot = slot;
@@ -80,7 +119,21 @@ public final class CombatParticipant {
         this.qiPool = new QiPool(maxQiPerElement);
         this.activeAbilities = new ArrayList<>(activeAbilities == null ? List.of() : activeAbilities);
         this.passiveAbilities = new ArrayList<>(passiveAbilities == null ? List.of() : passiveAbilities);
+        this.aiProfile = aiProfile == null ? EnemyAiModels.EnemyAiProfile.EMPTY : aiProfile;
+        this.aiState = new AiRuntimeState(this.aiProfile.initialState());
         this.alive = currentHp > 0;
+    }
+
+    public EnemyAiModels.EnemyAiProfile aiProfile() {
+        return aiProfile;
+    }
+
+    public String currentAiState() {
+        return aiState.currentState();
+    }
+
+    AiRuntimeState aiStateInternal() {
+        return aiState;
     }
 
     public int entityId() {
@@ -264,6 +317,14 @@ public final class CombatParticipant {
         return actionsTakenThisTurn;
     }
 
+    String previousActiveAbilityId() {
+        return previousActiveAbilityId;
+    }
+
+    void setPreviousActiveAbilityId(String abilityId) {
+        previousActiveAbilityId = abilityId;
+    }
+
     public void recordAbilityUse(String abilityId) {
         abilityUsesThisTurn.merge(abilityId, 1, Integer::sum);
         abilityUsesThisCombat.merge(abilityId, 1, Integer::sum);
@@ -423,6 +484,69 @@ public final class CombatParticipant {
             return stacks <= 0
                 || (remainingCharges != null && remainingCharges <= 0)
                 || (remainingTurns != null && remainingTurns <= 0);
+        }
+    }
+
+    static final class AiRuntimeState {
+        private String currentState;
+        private int actorTurnCount;
+        private final Map<String, Integer> ruleUsesThisTurn = new HashMap<>();
+        private final Map<String, Integer> ruleUsesThisCombat = new HashMap<>();
+        private final Map<String, Integer> ruleLastUsedTurn = new HashMap<>();
+        private String lastRuleKey;
+        private int consecutiveRuleCount;
+
+        AiRuntimeState(String initialState) {
+            this.currentState = initialState;
+        }
+
+        String currentState() {
+            return currentState;
+        }
+
+        void setCurrentState(String nextState) {
+            if (!Objects.equals(this.currentState, nextState)) {
+                this.currentState = nextState;
+                this.lastRuleKey = null;
+                this.consecutiveRuleCount = 0;
+            }
+        }
+
+        int actorTurnCount() {
+            return actorTurnCount;
+        }
+
+        void beginTurn() {
+            actorTurnCount++;
+            ruleUsesThisTurn.clear();
+        }
+
+        int usesThisTurn(String ruleKey) {
+            return ruleUsesThisTurn.getOrDefault(ruleKey, 0);
+        }
+
+        int usesThisCombat(String ruleKey) {
+            return ruleUsesThisCombat.getOrDefault(ruleKey, 0);
+        }
+
+        Integer lastUsedTurn(String ruleKey) {
+            return ruleLastUsedTurn.get(ruleKey);
+        }
+
+        int consecutiveCount(String ruleKey) {
+            return Objects.equals(lastRuleKey, ruleKey) ? consecutiveRuleCount : 0;
+        }
+
+        void recordRuleExecution(String ruleKey) {
+            ruleUsesThisTurn.merge(ruleKey, 1, Integer::sum);
+            ruleUsesThisCombat.merge(ruleKey, 1, Integer::sum);
+            ruleLastUsedTurn.put(ruleKey, actorTurnCount);
+            if (Objects.equals(lastRuleKey, ruleKey)) {
+                consecutiveRuleCount++;
+            } else {
+                lastRuleKey = ruleKey;
+                consecutiveRuleCount = 1;
+            }
         }
     }
 }

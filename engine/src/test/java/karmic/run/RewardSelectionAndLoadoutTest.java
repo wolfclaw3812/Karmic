@@ -203,10 +203,10 @@ final class RewardSelectionAndLoadoutTest {
     }
 
     private static Ability active(String id) {
-        return new Ability(id, id, AbilityType.ACTIVE, 1, Set.of(TargetingRule.TARGET_ENEMY), List.of("e1"));
+        return Ability.withEffectIds(id, id, AbilityType.ACTIVE, List.of(karmic.engine.EngineContracts.QiCostTerm.any(1)), Set.of(TargetingRule.TARGET_ENEMY), List.of("e1"));
     }
 
     private static Ability passive(String id) {
-        return new Ability(id, id, AbilityType.PASSIVE, 0, Set.of(TargetingRule.SELF), List.of("e1"));
+        return Ability.withEffectIds(id, id, AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of("e1"));
     }
 }

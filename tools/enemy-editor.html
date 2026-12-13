@@ -278,8 +278,8 @@
 <header>
   <div class="row">
     <h1>Karmic Enemy Template Editor</h1>
-    <span id="fileStatus" class="status-pill">Unsaved draft</span>
-    <span id="abilityStatus" class="status-pill">Abilities: starter (2)</span>
+    <span id="fileStatus" class="status-pill warn">Loading project enemies...</span>
+    <span id="abilityStatus" class="status-pill warn">Loading project abilities...</span>
   </div>
   <div class="toolbar">
     <button id="btnOpenEnemies">Open enemies.json</button>
@@ -290,6 +290,7 @@
     <input id="fileEnemiesFallback" type="file" accept=".json" class="hidden">
     <input id="fileAbilitiesFallback" type="file" accept=".json" class="hidden">
   </div>
+  <div id="localeToolbar" class="toolbar"></div>
 </header>
 
 <div class="layout">
@@ -316,6 +317,7 @@
   </section>
 </div>
 
+<script src="locale-editor.js"></script>
 <script>
 const ELEMENTS = ["METAL", "WOOD", "WATER", "FIRE", "EARTH"];
 const ELEMENT_COLORS = {
@@ -330,40 +332,15 @@ const SELECTION_MODES = ["PRIORITY", "WEIGHTED", "RANDOM"];
 const TRIGGERS = ["TURN_START", "AFTER_ACTION", "TURN_END"];
 
 let enemiesFileHandle = null;
-let abilityCatalog = [
-  { id: "basic_attack", name: "Basic Attack", type: "ACTIVE" },
-  { id: "double_attack", name: "Double Attack", type: "ACTIVE" }
-];
-
-let docRoot = {
-  _TODO: "Define enemy templates referenced by enemyID in data/pools/enemy_encounters_floor*.json.",
-  enemies: [
-    {
-      id: 1,
-      name: "Unlucky Fool",
-      maxHp: 20,
-      speed: 15,
-      spiritRoots: { METAL: 1, WOOD: 1, WATER: 1, FIRE: 1, EARTH: 1 },
-      baseQiDrawCount: 2,
-      activeAbilities: ["basic_attack"],
-      passiveAbilities: [],
-      ai: {}
-    },
-    {
-      id: 2,
-      name: "Wandering Swordsman",
-      maxHp: 15,
-      speed: 18,
-      spiritRoots: { METAL: 2, WOOD: 0, WATER: 0, FIRE: 2, EARTH: 0 },
-      baseQiDrawCount: 3,
-      activeAbilities: ["basic_attack", "double_attack"],
-      passiveAbilities: [],
-      ai: {}
-    }
-  ]
-};
+let abilityCatalog = [];
+let docRoot = { enemies: [] };
 
 let selectedIndex = 0;
+let savedEnemySnapshot = null;
+let enemiesDirty = false;
+let enemyLoadRevision = 0;
+let abilityLoadRevision = 0;
+const invalidLocaleIds = new WeakMap();
 
 function nextEnemyId() {
   return docRoot.enemies.reduce((max, e) => Math.max(max, Number(e.id) || 0), 0) + 1;
@@ -499,6 +476,7 @@ function validateExport(exp) {
 
   exp.enemies.forEach((e, idx) => {
     const prefix = `enemies[${idx}] (id=${e.id})`;
+    if (invalidLocaleIds.has(docRoot.enemies[idx])) errors.push(`${prefix}: enter a valid positive integer ID`);
     if (!Number.isInteger(e.id) || e.id < 1) errors.push(`${prefix}: id must be >= 1`);
     else if (ids.has(e.id)) errors.push(`${prefix}: duplicate enemy id ${e.id}`);
     else ids.add(e.id);
@@ -559,6 +537,12 @@ function validateExport(exp) {
 
 function refreshPreview() {
   const exp = buildExportObject();
+  if (savedEnemySnapshot !== null) {
+    const wasDirty = enemiesDirty;
+    enemiesDirty = JSON.stringify(exp) !== savedEnemySnapshot || docRoot.enemies.some(e => invalidLocaleIds.has(e));
+    if (enemiesDirty && !wasDirty) setFileStatus("Unsaved enemies changes", "warn");
+    else if (!enemiesDirty && wasDirty) setFileStatus("Enemies match saved copy", "ok");
+  }
   document.getElementById("jsonPreview").value = JSON.stringify(exp, null, 2) + "\n";
   document.getElementById("enemyCountBadge").textContent = `${exp.enemies.length} enemy template(s)`;
   const errors = validateExport(exp);
@@ -977,8 +961,9 @@ function renderMain() {
       <button id="btnDeleteEnemy" class="danger small">Delete Enemy</button>
     </h2>
     <div class="grid-3">
-      <div class="field"><label>ID (positive int)</label><input id="fId" type="number" min="1" value="${enemy.id}"></div>
-      <div class="field"><label>Name</label><input id="fName" type="text" value="${escapeHtml(enemy.name || "")}"></div>
+      <div class="field"><label>ID (positive int)</label><input id="fId" type="number" min="1" value="${escapeHtml(invalidLocaleIds.has(enemy) ? invalidLocaleIds.get(enemy) : enemy.id)}"></div>
+      <div class="field"><label for="fName">English name</label><input id="fName" type="text" value="${escapeHtml(enemy.name || "")}"></div>
+      <div class="field" id="localeNameField"></div>
       <div class="field"><label>Max HP</label><input id="fHp" type="number" min="1" value="${enemy.maxHp}"></div>
       <div class="field"><label>Speed</label><input id="fSpeed" type="number" min="0" step="any" value="${enemy.speed}"></div>
       <div class="field"><label>Base Qi Draw Count</label><input id="fQi" type="number" min="0" value="${enemy.baseQiDrawCount}"></div>
@@ -997,14 +982,35 @@ function renderMain() {
   };
   updatePlaceholders();
 
-  core.querySelector("#fId").oninput = e => { enemy.id = parseInt(e.target.value, 10) || 1; renderSidebar(); updatePlaceholders(); refreshPreview(); };
-  core.querySelector("#fName").oninput = e => { enemy.name = e.target.value; renderSidebar(); updatePlaceholders(); refreshPreview(); };
+  const localeField = core.querySelector("#localeNameField");
+  localeEditor.renderItem(localeField, enemy);
+  core.querySelector("#fId").oninput = e => {
+    const oldId = enemy.id;
+    const rawId = e.target.value;
+    if (!/^[1-9]\d*$/.test(rawId) || !Number.isSafeInteger(Number(rawId)) || Number(rawId) > 2147483647) {
+      invalidLocaleIds.set(enemy, rawId);
+      localeEditor.renderItem(localeField, enemy);
+      refreshPreview();
+      return;
+    }
+    invalidLocaleIds.delete(enemy);
+    enemy.id = Number(rawId);
+    localeEditor.idChanged(oldId, enemy.id);
+    localeEditor.renderItem(localeField, enemy);
+    renderSidebar(); updatePlaceholders(); refreshPreview();
+  };
+  core.querySelector("#fName").oninput = e => {
+    enemy.name = e.target.value;
+    localeEditor.renderItem(localeField, enemy);
+    renderSidebar(); updatePlaceholders(); refreshPreview();
+  };
   core.querySelector("#fHp").oninput = e => { enemy.maxHp = parseInt(e.target.value, 10) || 1; renderSidebar(); refreshPreview(); };
   core.querySelector("#fSpeed").oninput = e => { enemy.speed = Number(e.target.value) || 0; renderSidebar(); refreshPreview(); };
   core.querySelector("#fQi").oninput = e => { enemy.baseQiDrawCount = parseInt(e.target.value, 10) || 0; renderSidebar(); refreshPreview(); };
   core.querySelector("#fSprite").oninput = e => { enemy.sprite = e.target.value; updatePlaceholders(); refreshPreview(); };
   core.querySelector("#fPortrait").oninput = e => { enemy.portrait = e.target.value; updatePlaceholders(); refreshPreview(); };
   core.querySelector("#btnDeleteEnemy").onclick = () => {
+    if (!confirm(`Delete "${enemy.name || enemy.id}"?\n${localeEditor.deletionWarning(enemy)}`)) return;
     docRoot.enemies.splice(selectedIndex, 1);
     selectedIndex = Math.max(0, selectedIndex - 1);
     renderAll();
@@ -1193,17 +1199,22 @@ function loadEnemiesText(text, label) {
     const parsed = JSON.parse(text);
     if (!parsed || !Array.isArray(parsed.enemies)) {
       alert("Invalid enemies.json: expected root object with an 'enemies' array.");
-      return;
+      return false;
     }
     docRoot = {
       _TODO: parsed._TODO,
       enemies: parsed.enemies.map(normalizeEnemy)
     };
+    enemyLoadRevision++;
+    savedEnemySnapshot = JSON.stringify(buildExportObject());
+    enemiesDirty = false;
     selectedIndex = 0;
     setFileStatus(`Loaded: ${label}`, "ok");
     renderAll();
+    return true;
   } catch (err) {
     alert("Failed to parse JSON: " + err.message);
+    return false;
   }
 }
 
@@ -1212,34 +1223,38 @@ function loadAbilitiesText(text, label) {
     const parsed = JSON.parse(text);
     if (!parsed || !Array.isArray(parsed.abilities)) {
       alert("Invalid abilities.json: expected root object with an 'abilities' array.");
-      return;
+      return false;
     }
     abilityCatalog = parsed.abilities.map(a => ({
       id: a.id,
       name: a.name || a.id,
       type: (a.type || "ACTIVE").toUpperCase()
     }));
+    abilityLoadRevision++;
     const el = document.getElementById("abilityStatus");
     el.textContent = `Abilities: ${label} (${abilityCatalog.length})`;
     el.className = "status-pill ok";
     renderAll();
+    return true;
   } catch (err) {
     alert("Failed to parse abilities.json: " + err.message);
+    return false;
   }
 }
 
 document.getElementById("btnOpenEnemies").onclick = async () => {
+  if (enemiesDirty && !confirm("Discard unsaved enemies changes and open another file?")) return;
   if (window.showOpenFilePicker) {
     try {
       const [handle] = await window.showOpenFilePicker({
         types: [{ description: "JSON Files", accept: { "application/json": [".json"] } }]
       });
-      enemiesFileHandle = handle;
       const file = await handle.getFile();
-      loadEnemiesText(await file.text(), file.name);
+      if (loadEnemiesText(await file.text(), file.name)) enemiesFileHandle = handle;
       return;
     } catch (e) {
       if (e.name === "AbortError") return;
+      alert("Could not use file picker: " + e.message + ". Choose a file using the fallback picker.");
     }
   }
   document.getElementById("fileEnemiesFallback").click();
@@ -1248,8 +1263,7 @@ document.getElementById("btnOpenEnemies").onclick = async () => {
 document.getElementById("fileEnemiesFallback").onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
-  enemiesFileHandle = null;
-  loadEnemiesText(await file.text(), file.name);
+  if (loadEnemiesText(await file.text(), file.name)) enemiesFileHandle = null;
   e.target.value = "";
 };
 
@@ -1277,6 +1291,10 @@ document.getElementById("fileAbilitiesFallback").onchange = async e => {
 };
 
 function downloadJson() {
+  if (docRoot.enemies.some(enemy => invalidLocaleIds.has(enemy))) {
+    alert("Fix the invalid enemy ID before exporting.");
+    return;
+  }
   const text = JSON.stringify(buildExportObject(), null, 2) + "\n";
   const blob = new Blob([text], { type: "application/json" });
   const a = document.createElement("a");
@@ -1284,17 +1302,28 @@ function downloadJson() {
   a.download = "enemies.json";
   a.click();
   URL.revokeObjectURL(a.href);
-  setFileStatus("Downloaded enemies.json", "ok");
+  setFileStatus(enemiesDirty ? "Downloaded enemies.json (unsaved changes)" : "Downloaded enemies.json",
+    enemiesDirty ? "warn" : "ok");
 }
 
 document.getElementById("btnSave").onclick = async () => {
-  const text = JSON.stringify(buildExportObject(), null, 2) + "\n";
+  if (docRoot.enemies.some(enemy => invalidLocaleIds.has(enemy))) {
+    alert("Fix the invalid enemy ID before saving.");
+    return;
+  }
+  const exported = buildExportObject();
+  const snapshot = JSON.stringify(exported);
+  const text = JSON.stringify(exported, null, 2) + "\n";
   if (enemiesFileHandle && enemiesFileHandle.createWritable) {
     try {
       const writable = await enemiesFileHandle.createWritable();
       await writable.write(text);
       await writable.close();
+      savedEnemySnapshot = snapshot;
+      enemiesDirty = JSON.stringify(buildExportObject()) !== savedEnemySnapshot
+        || docRoot.enemies.some(enemy => invalidLocaleIds.has(enemy));
       setFileStatus(`Saved to ${enemiesFileHandle.name}`, "ok");
+      if (enemiesDirty) setFileStatus("Unsaved enemies changes", "warn");
       return;
     } catch (err) {
       alert("Direct save failed (" + err.message + "); falling back to download.");
@@ -1306,9 +1335,14 @@ document.getElementById("btnSave").onclick = async () => {
 document.getElementById("btnDownload").onclick = downloadJson;
 
 document.getElementById("btnCopy").onclick = async () => {
+  if (docRoot.enemies.some(enemy => invalidLocaleIds.has(enemy))) {
+    alert("Fix the invalid enemy ID before copying.");
+    return;
+  }
   const text = JSON.stringify(buildExportObject(), null, 2) + "\n";
   await navigator.clipboard.writeText(text);
-  setFileStatus("Copied JSON to clipboard", "ok");
+  setFileStatus(enemiesDirty ? "Copied JSON (unsaved changes)" : "Copied JSON to clipboard",
+    enemiesDirty ? "warn" : "ok");
 };
 
 document.getElementById("searchInput").oninput = renderSidebar;
@@ -1339,7 +1373,59 @@ document.getElementById("btnDupEnemy").onclick = () => {
   renderAll();
 };
 
+window.addEventListener("beforeunload", event => { if (enemiesDirty) { event.preventDefault(); event.returnValue = ""; } });
+const localeEditor = window.KarmicLocaleEditor.create({
+  prefix: "enemy",
+  onCatalogChange: renderMain,
+  isValidId: enemy => Number.isSafeInteger(enemy.id) && enemy.id > 0
+    && !invalidLocaleIds.has(enemy)
+    && docRoot.enemies.filter(other => other.id === enemy.id).length === 1
+});
 renderAll();
+savedEnemySnapshot = JSON.stringify(buildExportObject());
+
+async function loadProjectData(filename, revision, currentRevision, apply, onError) {
+  try {
+    const response = await fetch(`../data/${filename}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = await response.text();
+    if (revision !== currentRevision()) return;
+    apply(text);
+  } catch (error) {
+    if (revision !== currentRevision()) return;
+    onError(error);
+  }
+}
+loadProjectData("enemies.json", enemyLoadRevision, () => enemyLoadRevision,
+  text => {
+    if (enemiesDirty) return;
+    if (loadEnemiesText(text, "project enemies.json (open file to save directly)")) {
+      enemiesFileHandle = null;
+    } else {
+      setFileStatus("Project enemies not loaded; use Open enemies.json", "warn");
+    }
+  },
+  error => {
+    if (enemiesDirty) return;
+    setFileStatus("Project enemies not loaded; use Open enemies.json", "warn");
+    alert(`Could not load project enemies: ${error.message}. Select Open enemies.json and choose data\\enemies.json.`);
+  }
+);
+loadProjectData("abilities.json", abilityLoadRevision, () => abilityLoadRevision,
+  text => {
+    if (!loadAbilitiesText(text, "project abilities.json")) {
+      const status = document.getElementById("abilityStatus");
+      status.textContent = "Project abilities not loaded; use Open abilities.json";
+      status.className = "status-pill warn";
+    }
+  },
+  error => {
+    const status = document.getElementById("abilityStatus");
+    status.textContent = "Project abilities not loaded; use Open abilities.json";
+    status.className = "status-pill warn";
+    alert(`Could not load project abilities: ${error.message}. Select Open abilities.json and choose data\\abilities.json.`);
+  }
+);
 </script>
 </body>
 </html>

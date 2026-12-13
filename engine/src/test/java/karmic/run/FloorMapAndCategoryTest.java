@@ -133,7 +133,7 @@ final class FloorMapAndCategoryTest {
         for (Element e : Element.values()) {
             roots.put(e, 10);
         }
-        Ability strike = new Ability("strike", "Strike", AbilityType.ACTIVE, 1, Set.of(TargetingRule.TARGET_ENEMY), List.of("e1"));
+        Ability strike = Ability.withEffectIds("strike", "Strike", AbilityType.ACTIVE, List.of(karmic.engine.EngineContracts.QiCostTerm.any(1)), Set.of(TargetingRule.TARGET_ENEMY), List.of("e1"));
         InitializedRunState initialState = new InitializedRunState(
             seed,
             new Realm(1, 2, 0),

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="karmic.data.DataLoadingTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-13T19:54:52.248Z" hostname="CZHONG" time="0.021">
+  <properties/>
+  <testcase name="loadsAndValidatesPreviousAbilityBonusEffects(Path)" classname="karmic.data.DataLoadingTest" time="0.007"/>
+  <testcase name="contentLoaderDefaultsMissingOrEmptyTargetingRulesToSelf()" classname="karmic.data.DataLoadingTest" time="0.006"/>
+  <testcase name="loadsAndRejectsPreviousAbilityConditions(Path)" classname="karmic.data.DataLoadingTest" time="0.008"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

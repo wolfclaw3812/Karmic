@@ -56,7 +56,7 @@
 </head>
 <body>
 <header>
-  <div class="row"><h1>Karmic Ability Editor</h1><span id="fileStatus" class="status-pill warn">Built-in copy (not linked to file)</span></div>
+  <div class="row"><h1>Karmic Ability Editor</h1><span id="fileStatus" class="status-pill warn">Loading project abilities...</span></div>
   <div class="toolbar">
     <button id="btnOpen">Open abilities.json</button>
     <button id="btnSave" class="primary">Save abilities.json</button>
@@ -64,6 +64,7 @@
     <button id="btnCopy">Copy JSON</button>
     <input id="fileFallback" type="file" accept=".json,application/json" class="hidden">
   </div>
+  <div id="localeToolbar" class="toolbar"></div>
 </header>
 <div class="layout">
   <aside class="sidebar">
@@ -83,10 +84,12 @@
     <textarea id="jsonPreview" aria-label="JSON preview" readonly spellcheck="false"></textarea>
   </section>
 </div>
+<script src="locale-editor.js"></script>
 <script>
 "use strict";
 const ELEMENTS = ["metal", "wood", "water", "fire", "earth"];
 const TARGETS = ["SELF", "TARGET_ENEMY", "TARGET_ALLY", "ALL_ENEMIES", "ALL_ALLIES"];
+const PREVIOUS_CONDITION_TYPES = ["ID_EQUALS", "ID_CONTAINS"];
 const PRESETS = {
   attack: { id:"attack", amount:3 },
   defend: { id:"defend", amount:3 },
@@ -108,32 +111,11 @@ const EFFECT_FIELDS = {
   apply_lingering: [["lingeringId", "text"], ["stacks", "optional-number"]]
 };
 
-let docRoot = {
-  abilities: [
-    {
-      id: "basic_attack",
-      name: "Basic Attack",
-      type: "ACTIVE",
-      cost: [{ kind: "ANY", amount: 1 }],
-      targetingRules: ["TARGET_ENEMY"],
-      effects: [{ id: "attack", amount: 3 }]
-    },
-    {
-      id: "double_attack",
-      name: "Double Attack",
-      type: "ACTIVE",
-      cost: [
-        { kind: "SINGLE_ELEMENT", amount: 1 },
-        { kind: "SINGLE_ELEMENT", amount: 1 }
-      ],
-      targetingRules: ["TARGET_ENEMY"],
-      effects: [{ id: "attack", amount: 3 }, { id: "attack", amount: 3 }]
-    }
-  ]
-};
+let docRoot = { abilities: [] };
 let selectedIndex = 0;
 let fileHandle = null;
 let dirty = false;
+let documentRevision = 0;
 let effectDrafts = new WeakMap();
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -146,6 +128,7 @@ function setStatus(text, cls = "") {
 }
 
 function changed() {
+  documentRevision++;
   dirty = true;
   setStatus("Unsaved changes", "warn");
   renderSidebar();
@@ -222,7 +205,15 @@ function validate() {
     checkEffects(ability.effects, `${loc}.effects`);
     if (ability.bonusEffects !== undefined) {
       if (ability.type !== "ACTIVE") errors.push(`${loc}: bonus effects require an active ability`);
-      if (typeof ability.bonusEffects.previousAbilityId !== "string" || !ability.bonusEffects.previousAbilityId.trim()) errors.push(`${loc}: previous ability ID is required`);
+      const bonus = ability.bonusEffects;
+      if (bonus.previousAbilityId !== undefined && (typeof bonus.previousAbilityId !== "string" || !bonus.previousAbilityId.trim())) errors.push(`${loc}: previous ability ID must not be empty`);
+      if (bonus.conditions !== undefined) {
+        if (!Array.isArray(bonus.conditions) || !bonus.conditions.length) errors.push(`${loc}: conditions must be a non-empty array`);
+        else bonus.conditions.forEach((condition, i) => {
+          if (!isObject(condition) || !PREVIOUS_CONDITION_TYPES.includes(condition.type) || typeof condition.value !== "string" || !condition.value.trim()) errors.push(`${loc}.bonusEffects.conditions[${i}]: valid type and non-empty value are required`);
+        });
+      }
+      if (bonus.previousAbilityId === undefined && (!Array.isArray(bonus.conditions) || !bonus.conditions.length)) errors.push(`${loc}: at least one previous ability condition is required`);
       checkEffects(ability.bonusEffects.effects, `${loc}.bonusEffects.effects`);
     }
   });
@@ -373,16 +364,29 @@ function renderMain() {
   core.innerHTML = `<h2><span>Ability Details</span><button class="danger small delete">Delete Ability</button></h2>
     <div class="grid-2">
       <div class="field"><label for="abilityId">ID</label><input id="abilityId" value="${escapeHtml(ability.id ?? "")}"></div>
-      <div class="field"><label for="abilityName">Name</label><input id="abilityName" value="${escapeHtml(ability.name ?? "")}"></div>
+      <div class="field"><label for="abilityName">English name</label><input id="abilityName" value="${escapeHtml(ability.name ?? "")}"></div>
+      <div class="field" id="localeNameField"></div>
       <div class="field"><label for="abilityType">Type</label><select id="abilityType">${options(["ACTIVE","PASSIVE"], ability.type || "")}</select></div>
       <div class="field"><label for="abilityIcon">Icon key (optional)</label><input id="abilityIcon" value="${escapeHtml(ability.icon ?? "")}"></div>
     </div>`;
-  core.querySelector("#abilityId").oninput = e => { ability.id = e.target.value; changed(); };
-  core.querySelector("#abilityName").oninput = e => { ability.name = e.target.value; changed(); };
+  const localeField = core.querySelector("#localeNameField");
+  localeEditor.renderItem(localeField, ability);
+  core.querySelector("#abilityId").oninput = e => {
+    const oldId = ability.id;
+    ability.id = e.target.value;
+    localeEditor.idChanged(oldId, ability.id);
+    localeEditor.renderItem(localeField, ability);
+    changed();
+  };
+  core.querySelector("#abilityName").oninput = e => {
+    ability.name = e.target.value;
+    localeEditor.renderItem(localeField, ability);
+    changed();
+  };
   core.querySelector("#abilityType").onchange = e => { ability.type = e.target.value; changed(); renderMain(); };
   core.querySelector("#abilityIcon").oninput = e => { if (e.target.value) ability.icon = e.target.value; else delete ability.icon; changed(); };
   core.querySelector(".delete").onclick = () => {
-    if (!confirm(`Delete "${ability.name || ability.id}"?`)) return;
+    if (!confirm(`Delete "${ability.name || ability.id}"?\n${localeEditor.deletionWarning(ability)}`)) return;
     docRoot.abilities.splice(selectedIndex, 1);
     selectedIndex = Math.max(0, Math.min(selectedIndex, docRoot.abilities.length - 1));
     changed(); renderMain();
@@ -403,16 +407,47 @@ function renderMain() {
   bonus.className = "card";
   bonus.innerHTML = `<h2>Previous-Ability Bonus</h2>
     <label class="row"><input class="enabled" type="checkbox" ${ability.bonusEffects !== undefined ? "checked" : ""}> Enable bonus effects</label>
-    <div class="muted">After this combatant's last successful active ability matches the ID, bonus effects run after the normal effects. The previous ability persists across turns.</div>
-    ${ability.bonusEffects !== undefined ? `<div class="field"><label for="previousId">Previous ability ID</label><input id="previousId" list="abilityIds" value="${escapeHtml(ability.bonusEffects.previousAbilityId ?? "")}"><datalist id="abilityIds">${docRoot.abilities.filter(a => a.type === "ACTIVE").map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join("")}</datalist></div>` : ""}`;
+    <div class="muted">Bonus effects run after normal effects if any condition matches the last successful active ability ID. Matching is case-sensitive, and the previous ability persists across turns.</div>
+    ${ability.bonusEffects !== undefined ? `<div class="conditions"></div><button class="small add-condition">+ Add Condition</button><datalist id="abilityIds">${docRoot.abilities.filter(a => a.type === "ACTIVE").map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join("")}</datalist>` : ""}`;
   bonus.querySelector(".enabled").onchange = e => {
-    if (e.target.checked) ability.bonusEffects = { previousAbilityId:"", effects:[] };
+    if (e.target.checked) ability.bonusEffects = { conditions:[{ type:"ID_EQUALS", value:"" }], effects:[] };
     else if (confirm("Remove the bonus effects?")) delete ability.bonusEffects;
     else { e.target.checked = true; return; }
     changed(); renderMain();
   };
-  const previous = bonus.querySelector("#previousId");
-  if (previous) previous.oninput = e => { ability.bonusEffects.previousAbilityId = e.target.value; changed(); };
+  if (ability.bonusEffects !== undefined) {
+    const config = ability.bonusEffects;
+    const container = bonus.querySelector(".conditions");
+    if (config.previousAbilityId !== undefined) {
+      const legacy = document.createElement("div");
+      legacy.className = "term";
+      legacy.innerHTML = `<div class="row"><div class="field"><label for="previousId">Previous ability ID (exact)</label><input id="previousId" list="abilityIds" value="${escapeHtml(config.previousAbilityId ?? "")}"></div><button class="small danger remove-legacy">Remove</button></div>`;
+      legacy.querySelector("#previousId").oninput = e => { config.previousAbilityId = e.target.value; changed(); };
+      legacy.querySelector(".remove-legacy").onclick = () => { delete config.previousAbilityId; changed(); renderMain(); };
+      container.appendChild(legacy);
+    }
+    (config.conditions || []).forEach((condition, index) => {
+      const row = document.createElement("div");
+      row.className = "term";
+      row.innerHTML = `<div class="row">
+        <div class="field"><label>Match</label><select class="condition-type" aria-label="Condition ${index + 1} type">${options(PREVIOUS_CONDITION_TYPES, condition.type || "")}</select></div>
+        <div class="field"><label>Previous ability ID or text</label><input class="condition-value" aria-label="Condition ${index + 1} value" list="abilityIds" value="${escapeHtml(condition.value ?? "")}"></div>
+        <button class="small danger remove-condition" aria-label="Remove condition ${index + 1}">Remove</button></div>`;
+      row.querySelector(".condition-type").onchange = e => { condition.type = e.target.value; changed(); };
+      row.querySelector(".condition-value").oninput = e => { condition.value = e.target.value; changed(); };
+      row.querySelector(".remove-condition").onclick = () => {
+        config.conditions.splice(index, 1);
+        if (!config.conditions.length) delete config.conditions;
+        changed(); renderMain();
+      };
+      container.appendChild(row);
+    });
+    bonus.querySelector(".add-condition").onclick = () => {
+      if (!config.conditions) config.conditions = [];
+      config.conditions.push({ type:"ID_EQUALS", value:"" });
+      changed(); renderMain();
+    };
+  }
   main.appendChild(bonus);
   if (ability.bonusEffects !== undefined) renderEffects(ability.bonusEffects.effects, "Bonus Effects", main);
 }
@@ -425,6 +460,8 @@ function checkImport(parsed) {
     if (!isObject(ability) || !Array.isArray(ability.cost) || !ability.cost.every(isObject) || !Array.isArray(ability.effects)) throw new Error(`abilities[${i}] must be an object with cost and effects arrays; cost terms must be objects.`);
     if (ability.targetingRules != null && !Array.isArray(ability.targetingRules)) throw new Error(`abilities[${i}].targetingRules must be an array.`);
     if (ability.bonusEffects !== undefined && (!isObject(ability.bonusEffects) || !Array.isArray(ability.bonusEffects.effects))) throw new Error(`abilities[${i}].bonusEffects must be an object with an effects array.`);
+    if (ability.bonusEffects && ability.bonusEffects.conditions !== undefined &&
+        (!Array.isArray(ability.bonusEffects.conditions) || !ability.bonusEffects.conditions.every(isObject))) throw new Error(`abilities[${i}].bonusEffects.conditions must be an array of objects.`);
   });
 }
 
@@ -432,6 +469,7 @@ async function openFile(file, handle) {
   try {
     const parsed = JSON.parse(await file.text());
     checkImport(parsed);
+    documentRevision++;
     docRoot = parsed;
     fileHandle = handle;
     selectedIndex = 0;
@@ -453,7 +491,7 @@ function downloadJson(text) {
   const link = document.createElement("a");
   link.href = url; link.download = "abilities.json"; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  setStatus("Downloaded abilities.json", "ok");
+  setStatus(dirty ? "Downloaded abilities.json (unsaved changes)" : "Downloaded abilities.json", dirty ? "warn" : "ok");
 }
 
 $("btnOpen").onclick = async () => {
@@ -483,15 +521,15 @@ $("btnSave").onclick = async () => {
     const writable = await fileHandle.createWritable();
     await writable.write(text);
     await writable.close();
-    dirty = false;
-    setStatus(`Saved to ${fileHandle.name}`, "ok");
+    dirty = JSON.stringify(docRoot, null, 2) + "\n" !== text || validate().length > 0;
+    setStatus(dirty ? "Unsaved changes" : `Saved to ${fileHandle.name}`, dirty ? "warn" : "ok");
   } catch (error) { alert(`Could not save file: ${error.message}. Use Download JSON to save a copy.`); }
 };
 $("btnDownload").onclick = () => { const text = exportText(); if (text !== null) downloadJson(text); };
 $("btnCopy").onclick = async () => {
   const text = exportText();
   if (text === null) return;
-  try { await navigator.clipboard.writeText(text); setStatus("Copied JSON to clipboard", "ok"); }
+  try { await navigator.clipboard.writeText(text); setStatus(dirty ? "Copied JSON (unsaved changes)" : "Copied JSON to clipboard", dirty ? "warn" : "ok"); }
   catch (error) { alert(`Could not copy JSON: ${error.message}. Use Download JSON instead.`); }
 };
 $("searchInput").oninput = renderSidebar;
@@ -513,7 +551,35 @@ $("btnDuplicate").onclick = () => {
   changed(); renderMain();
 };
 window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
+const localeEditor = window.KarmicLocaleEditor.create({
+  prefix: "ability",
+  onCatalogChange: renderMain,
+  isValidId: ability => typeof ability.id === "string" && !!ability.id.trim()
+    && ability.id === ability.id.trim()
+    && docRoot.abilities.filter(other => typeof other.id === "string" && other.id.trim() === ability.id).length === 1
+});
 renderAll();
+
+async function loadProjectAbilities() {
+  const revision = documentRevision;
+  try {
+    const response = await fetch("C:\Users\collin\Documents\Karmic\data\abilities.json", { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const parsed = await response.json();
+    checkImport(parsed);
+    if (revision !== documentRevision) return;
+    docRoot = parsed;
+    selectedIndex = 0;
+    effectDrafts = new WeakMap();
+    setStatus("Loaded project abilities (open file to save directly)", "ok");
+    renderAll();
+  } catch (error) {
+    if (revision !== documentRevision) return;
+    setStatus("Project abilities not loaded; use Open abilities.json", "warn");
+    alert(`Could not load project abilities: ${error.message}. Select Open abilities.json and choose data\\abilities.json.`);
+  }
+}
+loadProjectAbilities();
 </script>
 </body>
 </html>

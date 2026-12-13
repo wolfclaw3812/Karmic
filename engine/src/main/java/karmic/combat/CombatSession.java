@@ -9,6 +9,7 @@ import karmic.combat.CombatEffects.CombatStatusEffect;
 import karmic.combat.CombatEffects.CombatTriggerContext;
 import karmic.combat.CombatEffects.CombatTriggerView;
 import karmic.combat.CombatEvents.AbilityActivatedPayload;
+import karmic.combat.CombatEvents.AbilityResolvedPayload;
 import karmic.combat.CombatEvents.BlockGainedPayload;
 import karmic.combat.CombatEvents.CombatStartPayload;
 import karmic.combat.CombatEvents.DamageKind;
@@ -24,6 +25,15 @@ import karmic.combat.CombatParticipant.ActiveLingeringEffect;
 import karmic.combat.CombatParticipant.ActiveStatus;
 import karmic.combat.CombatSnapshot.CombatOutcome;
 import karmic.combat.CombatSnapshot.CombatPhase;
+import karmic.combat.EnemyAiModels.AiCondition;
+import karmic.combat.EnemyAiModels.AiRule;
+import karmic.combat.EnemyAiModels.AiState;
+import karmic.combat.EnemyAiModels.AiTransition;
+import karmic.combat.EnemyAiModels.EnemyAiProfile;
+import karmic.combat.EnemyAiModels.SelectionMode;
+import karmic.combat.EnemyAiModels.StatusCondition;
+import karmic.combat.EnemyAiModels.TargetPolicy;
+import karmic.combat.EnemyAiModels.TransitionTrigger;
 import karmic.combat.EnemyEncounterModels.CombatSide;
 import karmic.combat.EnemyEncounterModels.EnemyEncounterDefinition;
 import karmic.combat.EnemyEncounterModels.EnemySpawn;
@@ -34,7 +44,9 @@ import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityEffectDefinition;
 import karmic.engine.EngineContracts.AbilityType;
+import karmic.engine.EngineContracts.EffectInvocation;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.StatusEffectDefinition;
 import karmic.engine.EngineContracts.StatusPolarity;
 import karmic.engine.EngineContracts.TargetingRule;
@@ -60,6 +72,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -82,13 +95,13 @@ public final class CombatSession {
 
     private final Map<Integer, CombatParticipant> participantsById = new LinkedHashMap<>();
     private final Map<String, ActivationRestriction> abilityRestrictions = new HashMap<>();
-    private final Map<String, Map<Element, Integer>> abilityElementalCosts = new HashMap<>();
 
     private final List<CombatPresentationEvent> allPresentationEvents = new ArrayList<>();
     private int drainedEventIndex = 0;
 
     private final Deque<ActionActivationTracker> actionStack = new ArrayDeque<>();
     private final Deque<TriggerContext> triggerContextStack = new ArrayDeque<>();
+    private final Deque<AbilityExecution> abilityExecutionStack = new ArrayDeque<>();
 
     private int nextEntityId;
     private int nextLingeringInstanceSeq = 1;
@@ -106,7 +119,7 @@ public final class CombatSession {
         EnemyEncounterDefinition encounter,
         Map<Integer, EnemyTemplate> enemyTemplates
     ) {
-        this(config, registries, random, playerSetup, encounter, enemyTemplates, Map.of(), Map.of(), null);
+        this(config, registries, random, playerSetup, encounter, enemyTemplates, Map.of(), null);
     }
 
     public CombatSession(
@@ -116,10 +129,9 @@ public final class CombatSession {
         PlayerCombatSetup playerSetup,
         EnemyEncounterDefinition encounter,
         Map<Integer, EnemyTemplate> enemyTemplates,
-        Map<String, ActivationRestriction> abilityRestrictions,
-        Map<String, Map<Element, Integer>> abilityElementalCosts
+        Map<String, ActivationRestriction> abilityRestrictions
     ) {
-        this(config, registries, random, playerSetup, encounter, enemyTemplates, abilityRestrictions, abilityElementalCosts, null);
+        this(config, registries, random, playerSetup, encounter, enemyTemplates, abilityRestrictions, null);
     }
 
     public CombatSession(
@@ -130,7 +142,6 @@ public final class CombatSession {
         EnemyEncounterDefinition encounter,
         Map<Integer, EnemyTemplate> enemyTemplates,
         Map<String, ActivationRestriction> abilityRestrictions,
-        Map<String, Map<Element, Integer>> abilityElementalCosts,
         WarningLog warningLog
     ) {
         this.config = Objects.requireNonNull(config, "config must not be null");
@@ -157,11 +168,6 @@ public final class CombatSession {
         this.dispatcher = new EventDispatcher(config.maxNestedTriggerDepth());
         if (abilityRestrictions != null) {
             this.abilityRestrictions.putAll(abilityRestrictions);
-        }
-        if (abilityElementalCosts != null) {
-            for (Map.Entry<String, Map<Element, Integer>> entry : abilityElementalCosts.entrySet()) {
-                this.abilityElementalCosts.put(entry.getKey(), Map.copyOf(entry.getValue()));
-            }
         }
 
         // Player is always runtime entityId = 0, slot = 0.
@@ -206,7 +212,8 @@ public final class CombatSession {
                 template.baseQiDrawCount(),
                 config.maxQiPerElement(),
                 template.activeAbilities(),
-                template.passiveAbilities()
+                template.passiveAbilities(),
+                template.ai()
             );
             participantsById.put(entityId, enemy);
             entityId++;
@@ -365,9 +372,10 @@ public final class CombatSession {
     }
 
     /**
-     * Executes one full turn for the currently active non-player actor using baseline random AI
-     * (selecting affordable, legal abilities uniformly at random until none remain usable),
-     * then runs Turn End Sequence and advances the scheduler.
+     * Executes one full turn for the currently active non-player actor.
+     * When the actor's {@link EnemyAiProfile} is empty, uses baseline random valid-ability selection;
+     * otherwise evaluates its data-driven state machine, priority/weighted rules, multi-card combos,
+     * declarative {@code when} conditions, and targeting policies, then runs Turn End Sequence.
      */
     public void executeCurrentEnemyTurn() {
         if (isEnded()) {
@@ -377,13 +385,20 @@ public final class CombatSession {
             throw new IllegalStateException("Not currently on an enemy/AI turn (phase=" + phase + ")");
         }
         CombatParticipant actor = participant(activeActorEntityId);
+        EnemyAiProfile profile = actor.aiProfile();
+        if (profile.isEmpty()) {
+            executeBaselineRandomEnemyTurn(actor);
+        } else {
+            executeProfiledEnemyTurn(actor, profile);
+        }
+        if (!isEnded() && activeActorEntityId != null && activeActorEntityId == actor.entityId()) {
+            finishActiveTurn();
+        }
+    }
+
+    private void executeBaselineRandomEnemyTurn(CombatParticipant actor) {
         int actionsExecuted = 0;
-        while (!isEnded()
-            && activeActorEntityId != null
-            && activeActorEntityId == actor.entityId()
-            && actor.isAlive()
-            && actionsExecuted < MAX_ENEMY_ACTIONS_PER_TURN
-        ) {
+        while (canContinueAiTurn(actor, actionsExecuted)) {
             List<UsableAbilityChoice> choices = findUsableAbilities(actor);
             if (choices.isEmpty()) {
                 break;
@@ -394,10 +409,483 @@ public final class CombatSession {
             activateAbilityWithResolvedTargets(actor, selected.ability(), chosenTargets, null);
             actionsExecuted++;
         }
-        if (!isEnded() && activeActorEntityId != null && activeActorEntityId == actor.entityId()) {
-            finishActiveTurn();
+    }
+
+    private void executeProfiledEnemyTurn(CombatParticipant actor, EnemyAiProfile profile) {
+        CombatParticipant.AiRuntimeState aiState = actor.aiStateInternal();
+        aiState.beginTurn();
+        evaluateAiTransitions(actor, profile, TransitionTrigger.TURN_START, null);
+
+        int actionsExecuted = 0;
+        while (canContinueAiTurn(actor, actionsExecuted)) {
+            AiState state = profile.states().get(aiState.currentState());
+            if (state == null) {
+                break;
+            }
+            if (state.mode() == SelectionMode.RANDOM && state.rules().isEmpty()) {
+                List<UsableAbilityChoice> choices = findUsableAbilities(actor);
+                if (choices.isEmpty()) {
+                    break;
+                }
+                UsableAbilityChoice selected = choices.get(random.nextInt(choices.size()));
+                List<Integer> chosenTargets = selected.targetOptions()
+                    .get(random.nextInt(selected.targetOptions().size()));
+                activateAbilityWithResolvedTargets(actor, selected.ability(), chosenTargets, null);
+                actionsExecuted++;
+                evaluateAiTransitions(actor, profile, TransitionTrigger.AFTER_ACTION, selected.ability().id());
+                continue;
+            }
+
+            List<CandidateAiRule> affordableCandidates = new ArrayList<>();
+            boolean shouldReserveQi = false;
+
+            for (int ruleIndex = 0; ruleIndex < state.rules().size(); ruleIndex++) {
+                AiRule rule = state.rules().get(ruleIndex);
+                String ruleKey = aiState.currentState() + "#" + ruleIndex;
+                if (!isRuleUsageAllowed(aiState, ruleKey, rule)) {
+                    continue;
+                }
+                if (!matchesActorAndBattlefieldConditions(actor, aiState, rule.when())) {
+                    continue;
+                }
+
+                List<Ability> stepAbilities = resolveRuleAbilities(actor, rule);
+                if (stepAbilities == null) {
+                    continue;
+                }
+                Ability firstStep = stepAbilities.get(0);
+                if (!isRestrictionSatisfied(actor, firstStep)) {
+                    continue;
+                }
+
+                List<List<Integer>> firstStepTargets = legalTargetOptions(actor, firstStep);
+                if (firstStepTargets.isEmpty()) {
+                    continue;
+                }
+                List<List<Integer>> filteredFirstTargets = filterTargetOptionsForRule(
+                    actor, stepAbilities, firstStepTargets, rule.when()
+                );
+                if (filteredFirstTargets.isEmpty()) {
+                    continue;
+                }
+
+                List<Map<Element, Integer>> plannedPayments = resolveRulePayments(actor, rule, stepAbilities);
+                if (plannedPayments == null) {
+                    if (state.mode() == SelectionMode.PRIORITY && rule.reserveQi()) {
+                        shouldReserveQi = true;
+                        break;
+                    }
+                    continue;
+                }
+
+                affordableCandidates.add(new CandidateAiRule(
+                    ruleKey,
+                    rule,
+                    stepAbilities,
+                    filteredFirstTargets,
+                    plannedPayments
+                ));
+                if (state.mode() == SelectionMode.PRIORITY) {
+                    break;
+                }
+            }
+
+            if (shouldReserveQi || affordableCandidates.isEmpty()) {
+                break;
+            }
+
+            CandidateAiRule chosen = selectCandidateRule(state.mode(), affordableCandidates);
+            aiState.recordRuleExecution(chosen.ruleKey());
+
+            List<Integer> firstTargets = selectTargetOption(actor, chosen.firstStepTargetOptions(), chosen.rule().targetPolicy());
+            Integer preferredSingleTargetId = firstTargets.size() == 1 ? firstTargets.get(0) : null;
+
+            for (int stepIdx = 0; stepIdx < chosen.stepAbilities().size(); stepIdx++) {
+                if (!canContinueAiTurn(actor, actionsExecuted)) {
+                    break;
+                }
+                Ability stepAbility = chosen.stepAbilities().get(stepIdx);
+                List<Integer> stepTargets;
+                if (stepIdx == 0) {
+                    stepTargets = firstTargets;
+                } else {
+                    if (!isRestrictionSatisfied(actor, stepAbility) || !actor.qiPool().canAfford(stepAbility.cost())) {
+                        break;
+                    }
+                    List<List<Integer>> options = legalTargetOptions(actor, stepAbility);
+                    if (options.isEmpty()) {
+                        break;
+                    }
+                    stepTargets = selectComboStepTarget(actor, options, preferredSingleTargetId, chosen.rule().targetPolicy());
+                    if (preferredSingleTargetId == null && stepTargets.size() == 1 && stepTargets.get(0) != actor.entityId()) {
+                        preferredSingleTargetId = stepTargets.get(0);
+                    }
+                }
+
+                Map<Element, Integer> payment = null;
+                if (stepIdx < chosen.plannedPayments().size()) {
+                    Map<Element, Integer> planned = chosen.plannedPayments().get(stepIdx);
+                    if (actor.qiPool().isValidPayment(stepAbility.cost(), planned)) {
+                        payment = planned;
+                    }
+                }
+
+                String stateBefore = aiState.currentState();
+                activateAbilityWithResolvedTargets(actor, stepAbility, stepTargets, payment);
+                actionsExecuted++;
+                evaluateAiTransitions(actor, profile, TransitionTrigger.AFTER_ACTION, stepAbility.id());
+                if (!Objects.equals(stateBefore, aiState.currentState())) {
+                    break;
+                }
+            }
+        }
+
+        if (!isEnded() && activeActorEntityId != null && activeActorEntityId == actor.entityId() && actor.isAlive()) {
+            evaluateAiTransitions(actor, profile, TransitionTrigger.TURN_END, null);
         }
     }
+
+    private boolean canContinueAiTurn(CombatParticipant actor, int actionsExecuted) {
+        return !isEnded()
+            && activeActorEntityId != null
+            && activeActorEntityId == actor.entityId()
+            && actor.isAlive()
+            && actionsExecuted < MAX_ENEMY_ACTIONS_PER_TURN;
+    }
+
+    private boolean isRuleUsageAllowed(CombatParticipant.AiRuntimeState aiState, String ruleKey, AiRule rule) {
+        AiCondition when = rule.when();
+        if (when.maxUsesPerTurn() != null && aiState.usesThisTurn(ruleKey) >= when.maxUsesPerTurn()) {
+            return false;
+        }
+        if (when.maxUsesPerCombat() != null && aiState.usesThisCombat(ruleKey) >= when.maxUsesPerCombat()) {
+            return false;
+        }
+        if (when.cooldownTurns() != null) {
+            Integer lastUsed = aiState.lastUsedTurn(ruleKey);
+            if (lastUsed != null && (aiState.actorTurnCount() - lastUsed) < when.cooldownTurns()) {
+                return false;
+            }
+        }
+        if (rule.maxConsecutive() != null && aiState.consecutiveCount(ruleKey) >= rule.maxConsecutive()) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean matchesActorAndBattlefieldConditions(
+        CombatParticipant actor,
+        CombatParticipant.AiRuntimeState aiState,
+        AiCondition when
+    ) {
+        double hpPercent = (actor.currentHp() * 100.0) / actor.maxHp();
+        if (when.selfHpPercentBelow() != null && !(hpPercent < when.selfHpPercentBelow())) {
+            return false;
+        }
+        if (when.selfHpPercentAbove() != null && !(hpPercent > when.selfHpPercentAbove())) {
+            return false;
+        }
+        if (when.selfHasStatus() != null && !hasStatusCondition(actor, when.selfHasStatus())) {
+            return false;
+        }
+        if (when.selfMissingStatus() != null && hasStatusStacks(actor, when.selfMissingStatus(), 1)) {
+            return false;
+        }
+        if (when.selfHasNegativeStatus() != null) {
+            boolean hasNeg = !actor.statusesByPolarity(StatusPolarity.NEGATIVE).isEmpty();
+            if (hasNeg != when.selfHasNegativeStatus()) {
+                return false;
+            }
+        }
+        if (when.selfBlockBelow() != null && !(actor.block() < when.selfBlockBelow())) {
+            return false;
+        }
+        if (when.turnAtLeast() != null && aiState.actorTurnCount() < when.turnAtLeast()) {
+            return false;
+        }
+        if (when.turnMultipleOf() != null && (aiState.actorTurnCount() % when.turnMultipleOf()) != 0) {
+            return false;
+        }
+        if (when.livingAlliesAtLeast() != null || when.livingAlliesBelow() != null) {
+            int otherAllies = 0;
+            for (int allyId : aliveIdsOnSide(actor.side())) {
+                if (allyId != actor.entityId()) {
+                    otherAllies++;
+                }
+            }
+            if (when.livingAlliesAtLeast() != null && otherAllies < when.livingAlliesAtLeast()) {
+                return false;
+            }
+            if (when.livingAlliesBelow() != null && otherAllies >= when.livingAlliesBelow()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private List<Ability> resolveRuleAbilities(CombatParticipant actor, AiRule rule) {
+        List<Ability> resolved = new ArrayList<>(rule.abilities().size());
+        for (String abilityId : rule.abilities()) {
+            Ability ability = actor.findActiveAbility(abilityId);
+            if (ability == null || ability.type() != AbilityType.ACTIVE) {
+                return null;
+            }
+            resolved.add(ability);
+        }
+        return resolved;
+    }
+
+    private List<List<Integer>> filterTargetOptionsForRule(
+        CombatParticipant actor,
+        List<Ability> stepAbilities,
+        List<List<Integer>> firstStepOptions,
+        AiCondition when
+    ) {
+        if (!when.hasTargetPredicates()) {
+            return firstStepOptions;
+        }
+        // If step 0 is SELF-only in a combo, validate target predicates against the first non-self step's options.
+        Ability firstStep = stepAbilities.get(0);
+        boolean firstIsSelfOnly = firstStep.targetingRules().size() == 1
+            && firstStep.targetingRules().contains(TargetingRule.SELF);
+        if (firstIsSelfOnly && stepAbilities.size() > 1) {
+            for (int i = 1; i < stepAbilities.size(); i++) {
+                List<List<Integer>> laterOptions = legalTargetOptions(actor, stepAbilities.get(i));
+                for (List<Integer> option : laterOptions) {
+                    if (optionMatchesTargetCondition(option, when)) {
+                        return firstStepOptions;
+                    }
+                }
+            }
+            return List.of();
+        }
+        List<List<Integer>> filtered = new ArrayList<>();
+        for (List<Integer> option : firstStepOptions) {
+            if (optionMatchesTargetCondition(option, when)) {
+                filtered.add(option);
+            }
+        }
+        return filtered;
+    }
+
+    private boolean optionMatchesTargetCondition(List<Integer> targetIds, AiCondition when) {
+        for (int targetId : targetIds) {
+            CombatParticipant target = participant(targetId);
+            if (target != null && target.isAlive() && participantMatchesTargetCondition(target, when)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean participantMatchesTargetCondition(CombatParticipant target, AiCondition when) {
+        if (when.targetHpPercentBelow() != null) {
+            double hpPercent = (target.currentHp() * 100.0) / target.maxHp();
+            if (!(hpPercent < when.targetHpPercentBelow())) {
+                return false;
+            }
+        }
+        if (when.targetHasStatus() != null && !hasStatusCondition(target, when.targetHasStatus())) {
+            return false;
+        }
+        if (when.targetMissingStatus() != null && hasStatusStacks(target, when.targetMissingStatus(), 1)) {
+            return false;
+        }
+        if (when.targetHasBlock() != null) {
+            boolean hasBlock = target.block() > 0;
+            if (hasBlock != when.targetHasBlock()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasStatusCondition(CombatParticipant participant, StatusCondition condition) {
+        return hasStatusStacks(participant, condition.statusId(), condition.minStacks());
+    }
+
+    private static boolean hasStatusStacks(CombatParticipant participant, String statusId, int minStacks) {
+        ActiveStatus status = participant.status(statusId);
+        return status != null && status.stacks() >= minStacks;
+    }
+
+    private List<Map<Element, Integer>> resolveRulePayments(
+        CombatParticipant actor,
+        AiRule rule,
+        List<Ability> stepAbilities
+    ) {
+        if (!rule.isCombo() || !rule.requireFullQiUpfront()) {
+            Optional<Map<Element, Integer>> firstPayment = actor.qiPool().findValidPayment(stepAbilities.get(0).cost());
+            return firstPayment.map(List::of).orElse(null);
+        }
+        List<List<QiCostTerm>> stepCosts = new ArrayList<>(stepAbilities.size());
+        for (Ability ability : stepAbilities) {
+            stepCosts.add(ability.cost());
+        }
+        return actor.qiPool().findSequencePayments(stepCosts).orElse(null);
+    }
+
+    private CandidateAiRule selectCandidateRule(SelectionMode mode, List<CandidateAiRule> candidates) {
+        if (mode == SelectionMode.PRIORITY || candidates.size() == 1) {
+            return candidates.get(0);
+        }
+        if (mode == SelectionMode.RANDOM) {
+            return candidates.get(random.nextInt(candidates.size()));
+        }
+        long totalWeight = 0;
+        for (CandidateAiRule candidate : candidates) {
+            totalWeight += candidate.rule().weight();
+        }
+        long roll = random.nextLong(totalWeight);
+        long cumulative = 0;
+        for (CandidateAiRule candidate : candidates) {
+            cumulative += candidate.rule().weight();
+            if (roll < cumulative) {
+                return candidate;
+            }
+        }
+        return candidates.get(candidates.size() - 1);
+    }
+
+    private List<Integer> selectComboStepTarget(
+        CombatParticipant actor,
+        List<List<Integer>> options,
+        Integer preferredSingleTargetId,
+        TargetPolicy policy
+    ) {
+        if (preferredSingleTargetId != null) {
+            for (List<Integer> option : options) {
+                if (option.size() == 1 && option.get(0).equals(preferredSingleTargetId)) {
+                    return option;
+                }
+            }
+        }
+        return selectTargetOption(actor, options, policy);
+    }
+
+    private List<Integer> selectTargetOption(
+        CombatParticipant actor,
+        List<List<Integer>> options,
+        TargetPolicy policy
+    ) {
+        if (options.size() == 1) {
+            return options.get(0);
+        }
+        return switch (policy) {
+            case RANDOM -> options.get(random.nextInt(options.size()));
+            case PLAYER -> {
+                for (List<Integer> option : options) {
+                    if (option.contains(0)) {
+                        yield option;
+                    }
+                }
+                yield options.get(random.nextInt(options.size()));
+            }
+            case SELF -> {
+                for (List<Integer> option : options) {
+                    if (option.size() == 1 && option.get(0) == actor.entityId()) {
+                        yield option;
+                    }
+                }
+                yield options.get(random.nextInt(options.size()));
+            }
+            case LOWEST_HP -> {
+                List<Integer> best = options.get(0);
+                int bestHp = minHpOfOption(best);
+                for (int i = 1; i < options.size(); i++) {
+                    List<Integer> candidate = options.get(i);
+                    int hp = minHpOfOption(candidate);
+                    if (hp < bestHp) {
+                        bestHp = hp;
+                        best = candidate;
+                    }
+                }
+                yield best;
+            }
+            case HIGHEST_HP -> {
+                List<Integer> best = options.get(0);
+                int bestHp = maxHpOfOption(best);
+                for (int i = 1; i < options.size(); i++) {
+                    List<Integer> candidate = options.get(i);
+                    int hp = maxHpOfOption(candidate);
+                    if (hp > bestHp) {
+                        bestHp = hp;
+                        best = candidate;
+                    }
+                }
+                yield best;
+            }
+        };
+    }
+
+    private int minHpOfOption(List<Integer> option) {
+        int min = Integer.MAX_VALUE;
+        for (int id : option) {
+            CombatParticipant p = participant(id);
+            if (p != null && p.currentHp() < min) {
+                min = p.currentHp();
+            }
+        }
+        return min;
+    }
+
+    private int maxHpOfOption(List<Integer> option) {
+        int max = Integer.MIN_VALUE;
+        for (int id : option) {
+            CombatParticipant p = participant(id);
+            if (p != null && p.currentHp() > max) {
+                max = p.currentHp();
+            }
+        }
+        return max;
+    }
+
+    private void evaluateAiTransitions(
+        CombatParticipant actor,
+        EnemyAiProfile profile,
+        TransitionTrigger trigger,
+        String executedAbilityId
+    ) {
+        CombatParticipant.AiRuntimeState aiState = actor.aiStateInternal();
+        AiState state = profile.states().get(aiState.currentState());
+        if (state == null || state.transitions().isEmpty()) {
+            return;
+        }
+        for (AiTransition transition : state.transitions()) {
+            if (transition.trigger() != trigger) {
+                continue;
+            }
+            if (transition.afterAbility() != null && !transition.afterAbility().equals(executedAbilityId)) {
+                continue;
+            }
+            if (!matchesActorAndBattlefieldConditions(actor, aiState, transition.when())) {
+                continue;
+            }
+            if (transition.when().hasTargetPredicates()) {
+                boolean anyOpponentMatches = false;
+                for (int oppId : aliveIdsOnSide(oppositeSide(actor.side()))) {
+                    CombatParticipant opp = participant(oppId);
+                    if (opp != null && participantMatchesTargetCondition(opp, transition.when())) {
+                        anyOpponentMatches = true;
+                        break;
+                    }
+                }
+                if (!anyOpponentMatches) {
+                    continue;
+                }
+            }
+            aiState.setCurrentState(transition.toState());
+            return;
+        }
+    }
+
+    private record CandidateAiRule(
+        String ruleKey,
+        AiRule rule,
+        List<Ability> stepAbilities,
+        List<List<Integer>> firstStepTargetOptions,
+        List<Map<Element, Integer>> plannedPayments
+    ) {}
 
     /**
      * Convenience helper that executes consecutive enemy/AI turns until it is the player's turn
@@ -452,7 +940,8 @@ public final class CombatSession {
             template.baseQiDrawCount(),
             config.maxQiPerElement(),
             template.activeAbilities(),
-            template.passiveAbilities()
+            template.passiveAbilities(),
+            template.ai()
         );
         participantsById.put(assignedEntityId, summoned);
         currentThreshold = scheduler.calculateThreshold(allParticipantsList());
@@ -663,7 +1152,7 @@ public final class CombatSession {
                     CombatEvents.ON_ABILITY_ACTIVATED,
                     new AbilityActivatedPayload(participant.entityId(), passive, targets)
                 );
-                executeAbilityEffects(participant, passive, targets);
+                resolveAbilityEffects(participant, passive, targets, false);
                 checkCombatOutcome();
             });
         }
@@ -673,28 +1162,29 @@ public final class CombatSession {
         CombatParticipant actor,
         Ability ability,
         Integer targetEntityId,
-        Map<Element, Integer> explicitGenericQiPayment
+        Map<Element, Integer> chosenQiPayment
     ) {
         if (ability.type() != AbilityType.ACTIVE) {
             throw new IllegalArgumentException("Only ACTIVE abilities can be manually activated: " + ability.id());
         }
         checkAbilityRestriction(actor, ability);
         List<Integer> targets = resolveTargets(actor, ability, targetEntityId);
-        activateAbilityWithResolvedTargets(actor, ability, targets, explicitGenericQiPayment);
+        activateAbilityWithResolvedTargets(actor, ability, targets, chosenQiPayment);
     }
 
     private void activateAbilityWithResolvedTargets(
         CombatParticipant actor,
         Ability ability,
         List<Integer> targets,
-        Map<Element, Integer> explicitGenericQiPayment
+        Map<Element, Integer> chosenQiPayment
     ) {
-        Map<Element, Integer> elementalCost = abilityElementalCosts.getOrDefault(ability.id(), Map.of());
-        if (!actor.qiPool().canAfford(ability.cost(), elementalCost)) {
+        if (!actor.qiPool().canAfford(ability.cost())) {
             throw new IllegalStateException("Participant " + actor.entityId() + " cannot afford ability " + ability.id());
         }
-        Map<Element, Integer> spent = actor.qiPool().spend(ability.cost(), elementalCost, explicitGenericQiPayment);
+        Map<Element, Integer> spent = actor.qiPool().spend(ability.cost(), chosenQiPayment);
         actor.recordAbilityUse(ability.id());
+        boolean applyBonus = ability.bonusEffects() != null
+            && ability.bonusEffects().matchesPreviousAbility(actor.previousActiveAbilityId());
 
         runDiscreteAction(() -> {
             emit(new CombatPresentationEvent.AbilityActivated(
@@ -705,25 +1195,49 @@ public final class CombatSession {
                 new AbilityActivatedPayload(actor.entityId(), ability, targets)
             );
             if (!isEnded() && actor.isAlive()) {
-                executeAbilityEffects(actor, ability, targets);
+                resolveAbilityEffects(actor, ability, targets, applyBonus);
             }
             checkCombatOutcome();
         });
+        actor.setPreviousActiveAbilityId(ability.id());
     }
 
-    private void executeAbilityEffects(CombatParticipant actor, Ability ability, List<Integer> targets) {
-        EffectContextImpl context = new EffectContextImpl(actor.entityId(), targets);
-        for (String effectId : ability.effectIds()) {
+    private void resolveAbilityEffects(
+        CombatParticipant actor, Ability ability, List<Integer> targets, boolean applyBonus
+    ) {
+        AbilityExecution execution = new AbilityExecution(actor.entityId());
+        abilityExecutionStack.push(execution);
+        try {
+            executeEffectInvocations(actor, ability.effects(), targets);
+            if (applyBonus) {
+                executeEffectInvocations(actor, ability.bonusEffects().effects(), targets);
+            }
+        } finally {
+            abilityExecutionStack.pop();
+        }
+        if (!isEnded()) {
+            dispatchEvent(CombatEvents.ON_ABILITY_RESOLVED,
+                new AbilityResolvedPayload(actor.entityId(), ability, execution.performedAttack));
+        }
+    }
+
+    private void executeEffectInvocations(
+        CombatParticipant actor, List<EffectInvocation> effects, List<Integer> targets
+    ) {
+        for (EffectInvocation invocation : effects) {
             if (isEnded()) {
                 return;
             }
+            String effectId = invocation.effectId();
             AbilityEffectDefinition def = registries.ability().find(effectId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown registered ability effect ID: " + effectId));
             if (def instanceof CombatImmediateEffect immediate) {
-                immediate.execute(context);
+                immediate.execute(new EffectContextImpl(actor.entityId(), targets, invocation.params()));
             } else if (def instanceof CombatLingeringEffect) {
+                Object stacksParam = invocation.params().get("stacks");
+                int stacks = stacksParam instanceof Number n ? n.intValue() : 1;
                 for (int targetId : targets) {
-                    applyLingeringEffectInternal(targetId, effectId, 1);
+                    applyLingeringEffectInternal(targetId, effectId, stacks);
                 }
             } else {
                 throw new IllegalStateException(
@@ -878,8 +1392,7 @@ public final class CombatSession {
             if (!isRestrictionSatisfied(actor, ability)) {
                 continue;
             }
-            Map<Element, Integer> elementalCost = abilityElementalCosts.getOrDefault(ability.id(), Map.of());
-            if (!actor.qiPool().canAfford(ability.cost(), elementalCost)) {
+            if (!actor.qiPool().canAfford(ability.cost())) {
                 continue;
             }
             List<List<Integer>> targetOptions = legalTargetOptions(actor, ability);
@@ -895,11 +1408,24 @@ public final class CombatSession {
     // -------------------------------------------------------------------------
 
     private void dealAttackDamageInternal(int sourceEntityId, int targetEntityId, double baseDamage) {
+        AbilityExecution execution = abilityExecutionStack.peek();
+        if (execution != null && execution.actorEntityId == sourceEntityId && triggerContextStack.isEmpty()) {
+            execution.performedAttack = true;
+        }
         CombatParticipant target = participant(targetEntityId);
         if (target == null || !target.isAlive() || isEnded()) {
             return;
         }
         MutableModifierZones zones = new MutableModifierZones();
+        CombatParticipant source = participant(sourceEntityId);
+        if (source != null && source.isAlive()) {
+            for (ActiveLingeringEffect effect : List.copyOf(source.lingeringEffectsInternal())) {
+                CombatLingeringEffect def = resolveLingeringEffect(effect.effectId());
+                if (def != null && !effect.isExpired()) {
+                    def.onBeforeOutgoingAttack(source, effect.stacks(), zones);
+                }
+            }
+        }
         dispatchPerTargetCalcEvent(
             CombatEvents.ON_BEFORE_ATTACK_CALC,
             new ModifierCalcPayload(sourceEntityId, targetEntityId, baseDamage, zones)
@@ -1491,6 +2017,15 @@ public final class CombatSession {
 
     private record UsableAbilityChoice(Ability ability, List<List<Integer>> targetOptions) {}
 
+    private static final class AbilityExecution {
+        private final int actorEntityId;
+        private boolean performedAttack;
+
+        private AbilityExecution(int actorEntityId) {
+            this.actorEntityId = actorEntityId;
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Context Implementations
     // -------------------------------------------------------------------------
@@ -1570,10 +2105,12 @@ public final class CombatSession {
     private final class EffectContextImpl extends BaseActions implements CombatEffectContext {
         private final int sourceEntityId;
         private final List<Integer> targetEntityIds;
+        private final Map<String, Object> params;
 
-        private EffectContextImpl(int sourceEntityId, List<Integer> targetEntityIds) {
+        private EffectContextImpl(int sourceEntityId, List<Integer> targetEntityIds, Map<String, Object> params) {
             this.sourceEntityId = sourceEntityId;
             this.targetEntityIds = List.copyOf(targetEntityIds);
+            this.params = params == null ? Map.of() : Map.copyOf(params);
         }
 
         @Override
@@ -1584,6 +2121,11 @@ public final class CombatSession {
         @Override
         public List<Integer> targetEntityIds() {
             return targetEntityIds;
+        }
+
+        @Override
+        public Map<String, Object> params() {
+            return params;
         }
     }
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="karmic.desktop.DesktopBootstrapTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-13T16:52:07.926Z" hostname="CZHONG" time="0.192">
+  <properties/>
+  <testcase name="parsesSmokeTestExitFrameFlags()" classname="karmic.desktop.DesktopBootstrapTest" time="0.016"/>
+  <testcase name="desktopModuleBootstrapsHeadlessEngineWithExternalData(Path)" classname="karmic.desktop.DesktopBootstrapTest" time="0.156"/>
+  <testcase name="resolvesProjectRootFromRootAndSubmoduleDirectories()" classname="karmic.desktop.DesktopBootstrapTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
