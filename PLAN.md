@@ -80,6 +80,7 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 - [x] Add lingering-effect stacking, conditions, expiration, charge/duration updates, combat cleanup, and trigger-chain safeguards.
 - [x] Implement baseline enemy turns using legal affordable abilities and the defined random selection behavior; handle combat victory, defeat, revives, and explicit win conditions.
 - [x] Implement the five defined ability targeting rules and data-driven enemy AI (`data/enemies.json` templates with optional `"ai"` state machines, `RANDOM`/`PRIORITY`/`WEIGHTED` selection, multi-card combos with sequential Qi payment planning, declarative `when` conditions, and targeting policies, falling back to baseline random selection when `"ai"` is empty).
+- [x] Support per-effect target overrides without changing ability-level target selection, and consume `next_attack_damage` stacks according to their timing relative to direct Attacks; document the confirmed rules in [spec.md](./spec.md).
 - [x] Emit immutable combat state snapshots and an ordered presentation event stream (e.g., turn shifts, Qi draws, ability activations, damage/block, status changes, lingering triggers) so the libGDX frontend can animate combat step-by-step while keeping core combat headless and deterministic.
 - [ ] Pause and ask before implementing difficulty-modifier content/effects or behavior that depends on the remaining `"TODO"` tuning values.
 

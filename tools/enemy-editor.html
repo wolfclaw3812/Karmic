@@ -283,7 +283,9 @@
   </div>
   <div class="toolbar">
     <button id="btnOpenEnemies">Open enemies.json</button>
+    <button id="btnReloadEnemies">Reload enemies.json</button>
     <button id="btnOpenAbilities">Open abilities.json</button>
+    <button id="btnReloadAbilities">Reload abilities.json</button>
     <button id="btnSave" class="primary">Save enemies.json</button>
     <button id="btnDownload">Download JSON</button>
     <button id="btnCopy">Copy JSON</button>
@@ -332,6 +334,8 @@ const SELECTION_MODES = ["PRIORITY", "WEIGHTED", "RANDOM"];
 const TRIGGERS = ["TURN_START", "AFTER_ACTION", "TURN_END"];
 
 let enemiesFileHandle = null;
+let enemiesSource = null;
+let abilitiesSource = null;
 let abilityCatalog = [];
 let docRoot = { enemies: [] };
 
@@ -361,6 +365,7 @@ function normalizeEnemy(e) {
     activeAbilities: Array.isArray(e.activeAbilities) ? [...e.activeAbilities] : [],
     passiveAbilities: Array.isArray(e.passiveAbilities) ? [...e.passiveAbilities] : []
   };
+  if (e.realm !== undefined && e.realm !== null && e.realm !== "") out.realm = Number(e.realm);
   if (e.sprite && e.sprite.trim()) out.sprite = e.sprite.trim();
   if (e.portrait && e.portrait.trim()) out.portrait = e.portrait.trim();
   out.ai = e.ai && typeof e.ai === "object" ? e.ai : {};
@@ -484,6 +489,7 @@ function validateExport(exp) {
     if (!Number.isInteger(e.maxHp) || e.maxHp < 1) errors.push(`${prefix}: maxHp must be >= 1`);
     if (e.speed < 0) errors.push(`${prefix}: speed must be >= 0`);
     if (!Number.isInteger(e.baseQiDrawCount) || e.baseQiDrawCount < 0) errors.push(`${prefix}: baseQiDrawCount must be >= 0`);
+    if (e.realm !== undefined && e.realm !== null && (!Number.isInteger(e.realm) || e.realm < -2147483648 || e.realm > 2147483647)) errors.push(`${prefix}: realm must be an integer`);
 
     e.activeAbilities.forEach(aid => {
       if (abilityCatalog.length && !activeCatalogIds.has(aid)) {
@@ -967,7 +973,7 @@ function renderMain() {
       <div class="field"><label>Max HP</label><input id="fHp" type="number" min="1" value="${enemy.maxHp}"></div>
       <div class="field"><label>Speed</label><input id="fSpeed" type="number" min="0" step="any" value="${enemy.speed}"></div>
       <div class="field"><label>Base Qi Draw Count</label><input id="fQi" type="number" min="0" value="${enemy.baseQiDrawCount}"></div>
-      <div class="field"></div>
+      <div class="field"><label for="fRealm">Realm (optional integer)</label><input id="fRealm" type="number" step="1" value="${escapeHtml(enemy.realm ?? "")}"></div>
       <div class="field"><label>Sprite Key (optional)</label><input id="fSprite" type="text" placeholder="e.g. enemy_swordsman" value="${escapeHtml(enemy.sprite || "")}"></div>
       <div class="field"><label>Portrait Key (optional; falls back to sprite)</label><input id="fPortrait" type="text" placeholder="e.g. portrait_swordsman" value="${escapeHtml(enemy.portrait || "")}"></div>
       <div class="placeholder-preview">
@@ -1007,6 +1013,12 @@ function renderMain() {
   core.querySelector("#fHp").oninput = e => { enemy.maxHp = parseInt(e.target.value, 10) || 1; renderSidebar(); refreshPreview(); };
   core.querySelector("#fSpeed").oninput = e => { enemy.speed = Number(e.target.value) || 0; renderSidebar(); refreshPreview(); };
   core.querySelector("#fQi").oninput = e => { enemy.baseQiDrawCount = parseInt(e.target.value, 10) || 0; renderSidebar(); refreshPreview(); };
+  core.querySelector("#fRealm").oninput = e => {
+    const raw = e.target.value.trim();
+    if (raw === "") delete enemy.realm;
+    else enemy.realm = Number(raw);
+    refreshPreview();
+  };
   core.querySelector("#fSprite").oninput = e => { enemy.sprite = e.target.value; updatePlaceholders(); refreshPreview(); };
   core.querySelector("#fPortrait").oninput = e => { enemy.portrait = e.target.value; updatePlaceholders(); refreshPreview(); };
   core.querySelector("#btnDeleteEnemy").onclick = () => {
@@ -1250,7 +1262,10 @@ document.getElementById("btnOpenEnemies").onclick = async () => {
         types: [{ description: "JSON Files", accept: { "application/json": [".json"] } }]
       });
       const file = await handle.getFile();
-      if (loadEnemiesText(await file.text(), file.name)) enemiesFileHandle = handle;
+      if (loadEnemiesText(await file.text(), file.name)) {
+        enemiesFileHandle = handle;
+        enemiesSource = { handle };
+      }
       return;
     } catch (e) {
       if (e.name === "AbortError") return;
@@ -1263,7 +1278,10 @@ document.getElementById("btnOpenEnemies").onclick = async () => {
 document.getElementById("fileEnemiesFallback").onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
-  if (loadEnemiesText(await file.text(), file.name)) enemiesFileHandle = null;
+  if (loadEnemiesText(await file.text(), file.name)) {
+    enemiesFileHandle = null;
+    enemiesSource = { reselect: true };
+  }
   e.target.value = "";
 };
 
@@ -1274,7 +1292,7 @@ document.getElementById("btnOpenAbilities").onclick = async () => {
         types: [{ description: "JSON Files", accept: { "application/json": [".json"] } }]
       });
       const file = await handle.getFile();
-      loadAbilitiesText(await file.text(), file.name);
+      if (loadAbilitiesText(await file.text(), file.name)) abilitiesSource = { handle };
       return;
     } catch (e) {
       if (e.name === "AbortError") return;
@@ -1286,8 +1304,54 @@ document.getElementById("btnOpenAbilities").onclick = async () => {
 document.getElementById("fileAbilitiesFallback").onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
-  loadAbilitiesText(await file.text(), file.name);
+  if (loadAbilitiesText(await file.text(), file.name)) abilitiesSource = { reselect: true };
   e.target.value = "";
+};
+
+async function readReloadSource(source, filename) {
+  if (!source || source.reselect) {
+    throw new Error(`This browser cannot reopen the selected file automatically. Use Open ${filename} to select it again.`);
+  }
+  if (source.handle) {
+    const file = await source.handle.getFile();
+    return { text: await file.text(), label: file.name };
+  }
+  const response = await fetch(source.url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return { text: await response.text(), label: `project ${filename}` };
+}
+
+function enemyDraftSnapshot() {
+  return JSON.stringify([buildExportObject(), docRoot.enemies.map(enemy => invalidLocaleIds.get(enemy) ?? null)]);
+}
+
+document.getElementById("btnReloadEnemies").onclick = async () => {
+  if (enemiesDirty && !confirm("Discard unsaved enemies changes and reload?")) return;
+  const source = enemiesSource, revision = enemyLoadRevision, snapshot = enemyDraftSnapshot();
+  try {
+    const { text, label } = await readReloadSource(source, "enemies.json");
+    if (source !== enemiesSource || revision !== enemyLoadRevision || snapshot !== enemyDraftSnapshot()) {
+      alert("Enemies changed while reloading; the current edits were kept.");
+      return;
+    }
+    const selectedId = docRoot.enemies[selectedIndex]?.id;
+    if (loadEnemiesText(text, label) && selectedId != null) {
+      const nextIndex = docRoot.enemies.findIndex(enemy => enemy.id === selectedId);
+      if (nextIndex >= 0) { selectedIndex = nextIndex; renderAll(); }
+    }
+  } catch (error) { alert(`Could not reload enemies file: ${error.message}`); }
+};
+
+document.getElementById("btnReloadAbilities").onclick = async () => {
+  const source = abilitiesSource, revision = abilityLoadRevision;
+  try {
+    const { text, label } = await readReloadSource(source, "abilities.json");
+    if (source !== abilitiesSource || revision !== abilityLoadRevision) {
+      alert("The ability catalog changed while reloading; the current catalog was kept.");
+      return;
+    }
+    loadAbilitiesText(text, label);
+  } catch (error) { alert(`Could not reload abilities file: ${error.message}`); }
 };
 
 function downloadJson() {
@@ -1311,6 +1375,7 @@ document.getElementById("btnSave").onclick = async () => {
     alert("Fix the invalid enemy ID before saving.");
     return;
   }
+  enemyLoadRevision++;
   const exported = buildExportObject();
   const snapshot = JSON.stringify(exported);
   const text = JSON.stringify(exported, null, 2) + "\n";
@@ -1401,6 +1466,7 @@ loadProjectData("enemies.json", enemyLoadRevision, () => enemyLoadRevision,
     if (enemiesDirty) return;
     if (loadEnemiesText(text, "project enemies.json (open file to save directly)")) {
       enemiesFileHandle = null;
+      enemiesSource = { url: "../data/enemies.json" };
     } else {
       setFileStatus("Project enemies not loaded; use Open enemies.json", "warn");
     }
@@ -1413,7 +1479,9 @@ loadProjectData("enemies.json", enemyLoadRevision, () => enemyLoadRevision,
 );
 loadProjectData("abilities.json", abilityLoadRevision, () => abilityLoadRevision,
   text => {
-    if (!loadAbilitiesText(text, "project abilities.json")) {
+    if (loadAbilitiesText(text, "project abilities.json")) {
+      abilitiesSource = { url: "../data/abilities.json" };
+    } else {
       const status = document.getElementById("abilityStatus");
       status.textContent = "Project abilities not loaded; use Open abilities.json";
       status.className = "status-pill warn";

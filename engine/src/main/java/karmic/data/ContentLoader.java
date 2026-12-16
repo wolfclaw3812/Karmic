@@ -4,17 +4,28 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import karmic.combat.CombatEvents;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
-import karmic.engine.EngineContracts.BonusEffects;
+import karmic.engine.EngineContracts.BonusCondition;
+import karmic.engine.EngineContracts.BonusConditionGroup;
+import karmic.engine.EngineContracts.ConditionCombinator;
 import karmic.engine.EngineContracts.EffectDefinition;
 import karmic.engine.EngineContracts.EffectInvocation;
+import karmic.engine.EngineContracts.EffectTargeting;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.HybridChildEffect;
+import karmic.engine.EngineContracts.HybridChildTargeting;
+import karmic.engine.EngineContracts.HybridLingeringDefinition;
+import karmic.engine.EngineContracts.HybridScalingMode;
+import karmic.engine.EngineContracts.HybridStackLossKind;
+import karmic.engine.EngineContracts.HybridStackLossRule;
 import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.PreviousAbilityCondition;
 import karmic.engine.EngineContracts.PreviousAbilityConditionType;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.EngineContracts.Talent;
+import karmic.engine.EngineContracts;
 import karmic.engine.EffectRegistry;
 import karmic.engine.NumericValues;
 import karmic.engine.WarningLog;
@@ -29,16 +40,40 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 public final class ContentLoader {
     private final WarningLog warningLog;
     private final ObjectMapper objectMapper = new ObjectMapper(
         JsonFactory.builder().enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS).build()
     );
+    private final Map<String, Function<JsonNode, BonusCondition>> bonusConditionParsers = new LinkedHashMap<>();
 
     public ContentLoader(WarningLog warningLog) {
         this.warningLog = warningLog;
+        registerDefaultBonusConditionParsers();
+    }
+
+    private void registerDefaultBonusConditionParsers() {
+        for (PreviousAbilityConditionType condType : PreviousAbilityConditionType.values()) {
+            bonusConditionParsers.put(condType.name(), node -> {
+                String value = textualField(node, "value");
+                if (value == null || value.isBlank()) {
+                    return null;
+                }
+                return new PreviousAbilityCondition(condType, value);
+            });
+        }
+    }
+
+    public void registerBonusConditionParser(String type, Function<JsonNode, BonusCondition> parser) {
+        if (type == null || type.isBlank()) {
+            throw new IllegalArgumentException("condition type must not be blank");
+        }
+        Objects.requireNonNull(parser, "parser must not be null");
+        bonusConditionParsers.put(type.trim(), parser);
     }
 
     public ContentLoadResult<Talent> loadTalents(
@@ -133,33 +168,27 @@ public final class ContentLoader {
                     issue = "icon must be a non-empty string when provided";
                 }
             }
+            Integer realm = null;
+            if (issue == null && entry != null && entry.isObject() && entry.has("realm") && !entry.get("realm").isNull()) {
+                JsonNode realmNode = entry.get("realm");
+                if (!realmNode.isIntegralNumber() || !realmNode.canConvertToInt()) {
+                    issue = "realm must be an integer when provided";
+                } else {
+                    realm = realmNode.intValue();
+                }
+            }
             if (issue == null && type == AbilityType.PASSIVE && !cost.isEmpty()) {
                 issue = "PASSIVE Abilities must have an empty cost";
             }
-            if (issue == null) {
-                issue = unknownEffect(effectIdList, abilityEffects.ids());
+            if (issue == null && entry != null && entry.has("bonusEffects")) {
+                issue = "top-level bonusEffects is no longer supported; use per-effect bonusConditions";
             }
-            BonusEffects bonusEffects = null;
-            if (issue == null && entry.has("bonusEffects")) {
-                JsonNode bonus = entry.get("bonusEffects");
-                String previousId = textualField(bonus, "previousAbilityId");
-                List<PreviousAbilityCondition> conditions = parsePreviousAbilityConditions(bonus);
-                List<EffectInvocation> bonusInvocations = parseAbilityEffects(source, location + ".bonusEffects", bonus);
-                if (type != AbilityType.ACTIVE) {
-                    issue = "bonusEffects are only allowed on ACTIVE Abilities";
-                } else if (bonus == null || !bonus.isObject()
-                    || (bonus.has("previousAbilityId") && (previousId == null || previousId.isBlank()))
-                    || conditions == null || (previousId == null && conditions.isEmpty())
-                    || bonusInvocations == null || bonusInvocations.isEmpty()) {
-                    issue = "bonusEffects must contain valid previous ability conditions and one or more valid effects";
-                } else {
-                    issue = unknownEffect(
-                        bonusInvocations.stream().map(EffectInvocation::effectId).toList(), abilityEffects.ids()
-                    );
-                    if (issue == null) {
-                        bonusEffects = new BonusEffects(previousId, conditions, bonusInvocations);
-                    }
-                }
+            if (issue == null && type == AbilityType.PASSIVE
+                && effects.stream().anyMatch(EffectInvocation::hasBonusConditions)) {
+                issue = "PASSIVE Abilities cannot have top-level bonusConditions";
+            }
+            if (issue == null) {
+                issue = unknownAbilityEffects(effects, abilityEffects.ids());
             }
             if (issue == null && !validIds.add(id)) {
                 issue = "duplicate Ability ID among valid entries";
@@ -168,29 +197,75 @@ public final class ContentLoader {
                 invalid.add(invalidate(source, location, id, issue));
                 continue;
             }
-            valid.add(new Ability(id, name, type, cost, targetingRules, effects, icon, bonusEffects));
+            valid.add(new Ability(id, name, type, cost, targetingRules, effects, icon, realm));
         }
         return new ContentLoadResult<>(valid, invalid);
     }
 
-    private static List<PreviousAbilityCondition> parsePreviousAbilityConditions(JsonNode bonus) {
-        if (bonus == null || !bonus.isObject() || !bonus.has("conditions")) {
-            return List.of();
+    private static String unknownAbilityEffects(
+        List<EffectInvocation> invocations,
+        Set<String> registeredEffectIds
+    ) {
+        for (EffectInvocation invocation : invocations) {
+            if (EngineContracts.HYBRID_LINGERING_EFFECT_ID.equals(invocation.effectId())) {
+                HybridLingeringDefinition hybrid = invocation.hybridLingering();
+                if (hybrid != null) {
+                    for (HybridChildEffect child : hybrid.effects()) {
+                        if (!registeredEffectIds.contains(child.effectId())) {
+                            return "unknown effect ID: " + child.effectId();
+                        }
+                    }
+                }
+            } else if (!registeredEffectIds.contains(invocation.effectId())) {
+                return "unknown effect ID: " + invocation.effectId();
+            }
         }
-        JsonNode conditions = bonus.get("conditions");
-        if (!conditions.isArray() || conditions.isEmpty()) {
+        return null;
+    }
+
+    private BonusConditionGroup parseBonusConditions(JsonNode parent) {
+        if (parent == null || !parent.isObject() || !parent.has("bonusConditions")
+            || parent.get("bonusConditions").isNull()) {
+            return BonusConditionGroup.empty();
+        }
+        JsonNode groupNode = parent.get("bonusConditions");
+        if (!groupNode.isObject()) {
             return null;
         }
-        List<PreviousAbilityCondition> result = new ArrayList<>();
-        for (JsonNode condition : conditions) {
-            PreviousAbilityConditionType type = enumValue(condition, "type", PreviousAbilityConditionType.class);
-            String value = textualField(condition, "value");
-            if (type == null || value == null || value.isBlank()) {
+        ConditionCombinator combinator = ConditionCombinator.OR;
+        if (groupNode.has("combinator") && !groupNode.get("combinator").isNull()) {
+            combinator = enumValue(groupNode, "combinator", ConditionCombinator.class);
+            if (combinator == null || !groupNode.get("combinator").textValue().equals(combinator.name())) {
                 return null;
             }
-            result.add(new PreviousAbilityCondition(type, value));
         }
-        return List.copyOf(result);
+        JsonNode conditionsNode = groupNode.get("conditions");
+        if (conditionsNode == null || !conditionsNode.isArray()) {
+            return null;
+        }
+        if (conditionsNode.isEmpty()) {
+            return BonusConditionGroup.empty();
+        }
+        List<BonusCondition> conditions = new ArrayList<>(conditionsNode.size());
+        for (JsonNode condNode : conditionsNode) {
+            if (condNode == null || !condNode.isObject()) {
+                return null;
+            }
+            String type = textualField(condNode, "type");
+            if (type == null || type.isBlank()) {
+                return null;
+            }
+            Function<JsonNode, BonusCondition> parser = bonusConditionParsers.get(type);
+            if (parser == null) {
+                return null;
+            }
+            BonusCondition parsed = parser.apply(condNode);
+            if (parsed == null) {
+                return null;
+            }
+            conditions.add(parsed);
+        }
+        return new BonusConditionGroup(combinator, conditions);
     }
 
     private JsonNode readEntries(Path source, String property) throws IOException {
@@ -242,46 +317,235 @@ public final class ContentLoader {
                 if (id == null || id.isBlank()) {
                     return null;
                 }
-                Map<String, Object> params = new LinkedHashMap<>();
-                var fields = item.fields();
-                while (fields.hasNext()) {
-                    var field = fields.next();
-                    String key = field.getKey();
-                    if ("id".equals(key)) {
-                        continue;
-                    }
-                    JsonNode val = field.getValue();
-                    if (val.isNumber()) {
-                        double numeric = val.doubleValue();
-                        boolean nonFinite = !Double.isFinite(numeric);
-                        numeric = NumericValues.finiteOrMaximum(
-                            numeric,
-                            Integer.MAX_VALUE,
-                            warningLog,
-                            source.toString(),
-                            location + ".effects[" + index + "]." + key
-                        );
-                        if (nonFinite) {
-                            params.put(key, Integer.MAX_VALUE);
-                        } else if (val.isIntegralNumber() && numeric >= Integer.MIN_VALUE && numeric <= Integer.MAX_VALUE) {
-                            params.put(key, (int) numeric);
-                        } else {
-                            params.put(key, numeric);
-                        }
-                    } else if (val.isTextual()) {
-                        params.put(key, val.textValue());
-                    } else if (val.isBoolean()) {
-                        params.put(key, val.booleanValue());
-                    } else if (!val.isNull()) {
+                EffectTargeting targeting = null;
+                if (item.has("targeting")) {
+                    targeting = enumValue(item, "targeting", EffectTargeting.class);
+                    if (targeting == null || !item.get("targeting").textValue().equals(targeting.name())) {
+                        warningLog.record(source.toString(), location + ".effects[" + index + "].targeting",
+                            "effect targeting must be SELF, ALL_ENEMIES, or ALL_ALLIES");
                         return null;
                     }
                 }
-                invocations.add(EffectInvocation.of(id, params));
+                BonusConditionGroup bonusConditions = parseBonusConditions(item);
+                if (bonusConditions == null) {
+                    warningLog.record(source.toString(), location + ".effects[" + index + "].bonusConditions",
+                        "invalid bonusConditions");
+                    return null;
+                }
+                if (EngineContracts.HYBRID_LINGERING_EFFECT_ID.equals(id)) {
+                    HybridLingeringDefinition hybrid = parseHybridLingering(
+                        source, location + ".effects[" + index + "]", item
+                    );
+                    if (hybrid == null) {
+                        return null;
+                    }
+                    invocations.add(EffectInvocation.hybrid(hybrid, targeting, bonusConditions));
+                    continue;
+                }
+                Map<String, Object> params = parseScalarParams(
+                    source, location + ".effects[" + index + "]", item, Set.of("id", "targeting", "bonusConditions")
+                );
+                if (params == null) {
+                    return null;
+                }
+                invocations.add(new EffectInvocation(id, params, targeting, bonusConditions));
             } else {
                 return null;
             }
         }
         return invocations;
+    }
+
+    private HybridLingeringDefinition parseHybridLingering(
+        Path source,
+        String location,
+        JsonNode item
+    ) throws IOException {
+        String trigger = textualField(item, "trigger");
+        if (trigger == null || !CombatEvents.ALL_LIFECYCLE_EVENT_SET.contains(trigger)) {
+            warningLog.record(source.toString(), location + ".trigger", "invalid hybrid lingering trigger");
+            return null;
+        }
+        int stacks = 1;
+        if (item.has("stacks") && !item.get("stacks").isNull()) {
+            Integer parsedStacks = parsePositiveAmount(source, location + ".stacks", item.get("stacks"));
+            if (parsedStacks == null) {
+                return null;
+            }
+            stacks = parsedStacks;
+        }
+        HybridScalingMode scaling = HybridScalingMode.FIXED;
+        if (item.has("scaling") && !item.get("scaling").isNull()) {
+            scaling = enumValue(item, "scaling", HybridScalingMode.class);
+            if (scaling == null || !item.get("scaling").textValue().equals(scaling.name())) {
+                warningLog.record(source.toString(), location + ".scaling", "scaling must be FIXED or PER_STACK");
+                return null;
+            }
+        }
+        HybridStackLossRule stackLoss = parseHybridStackLoss(source, location + ".stackLoss", item.get("stackLoss"));
+        if (stackLoss == null) {
+            return null;
+        }
+        JsonNode childrenNode = item.get("effects");
+        if (childrenNode == null || !childrenNode.isArray() || childrenNode.isEmpty()) {
+            warningLog.record(source.toString(), location + ".effects", "hybrid lingering requires non-empty effects");
+            return null;
+        }
+        List<HybridChildEffect> children = new ArrayList<>(childrenNode.size());
+        for (int i = 0; i < childrenNode.size(); i++) {
+            HybridChildEffect child = parseHybridChildEffect(source, location + ".effects[" + i + "]", childrenNode.get(i));
+            if (child == null) {
+                return null;
+            }
+            children.add(child);
+        }
+        return new HybridLingeringDefinition(trigger, stacks, scaling, stackLoss, children);
+    }
+
+    private HybridStackLossRule parseHybridStackLoss(
+        Path source,
+        String location,
+        JsonNode node
+    ) throws IOException {
+        if (node == null || node.isNull()) {
+            return HybridStackLossRule.none();
+        }
+        if (!node.isObject()) {
+            warningLog.record(source.toString(), location, "stackLoss must be an object");
+            return null;
+        }
+        HybridStackLossKind kind = enumValue(node, "kind", HybridStackLossKind.class);
+        if (kind == null || !node.get("kind").textValue().equals(kind.name())) {
+            warningLog.record(source.toString(), location + ".kind", "invalid stackLoss kind");
+            return null;
+        }
+        if (kind == HybridStackLossKind.NONE) {
+            if (node.has("amount") && !node.get("amount").isNull()
+                || node.has("removeAll") && node.get("removeAll").asBoolean(false)
+                || node.has("event") && !node.get("event").isNull()) {
+                warningLog.record(source.toString(), location, "NONE stackLoss must not set amount, removeAll, or event");
+                return null;
+            }
+            return HybridStackLossRule.none();
+        }
+        boolean removeAll = node.has("removeAll") && node.get("removeAll").isBoolean()
+            && node.get("removeAll").booleanValue();
+        if (node.has("removeAll") && !node.get("removeAll").isBoolean() && !node.get("removeAll").isNull()) {
+            return null;
+        }
+        Integer amount = null;
+        if (!removeAll) {
+            if (node.has("amount") && !node.get("amount").isNull()) {
+                amount = parsePositiveAmount(source, location + ".amount", node.get("amount"));
+                if (amount == null) {
+                    return null;
+                }
+            } else {
+                amount = 1;
+            }
+        } else if (node.has("amount") && !node.get("amount").isNull()) {
+            warningLog.record(source.toString(), location, "stackLoss cannot specify both removeAll and amount");
+            return null;
+        }
+        String event = null;
+        if (kind == HybridStackLossKind.ON_EVENT) {
+            event = textualField(node, "event");
+            if (event == null || !CombatEvents.ALL_LIFECYCLE_EVENT_SET.contains(event)) {
+                warningLog.record(source.toString(), location + ".event", "ON_EVENT stackLoss requires a valid event");
+                return null;
+            }
+        } else if (node.has("event") && !node.get("event").isNull()) {
+            warningLog.record(source.toString(), location + ".event", "only ON_EVENT stackLoss may specify event");
+            return null;
+        }
+        return new HybridStackLossRule(kind, amount, removeAll, event);
+    }
+
+    private HybridChildEffect parseHybridChildEffect(
+        Path source,
+        String location,
+        JsonNode item
+    ) throws IOException {
+        if (item == null) {
+            return null;
+        }
+        if (item.isTextual()) {
+            String id = item.textValue().trim();
+            if (id.isBlank() || EngineContracts.HYBRID_LINGERING_EFFECT_ID.equals(id)) {
+                return null;
+            }
+            return new HybridChildEffect(id, Map.of(), HybridChildTargeting.SELF, null);
+        }
+        if (!item.isObject()) {
+            return null;
+        }
+        String id = textualField(item, "id");
+        if (id == null || id.isBlank() || EngineContracts.HYBRID_LINGERING_EFFECT_ID.equals(id)) {
+            return null;
+        }
+        HybridChildTargeting targeting = HybridChildTargeting.SELF;
+        if (item.has("targeting") && !item.get("targeting").isNull()) {
+            targeting = enumValue(item, "targeting", HybridChildTargeting.class);
+            if (targeting == null || !item.get("targeting").textValue().equals(targeting.name())) {
+                warningLog.record(source.toString(), location + ".targeting", "invalid hybrid child targeting");
+                return null;
+            }
+        }
+        BonusConditionGroup bonusConditions = parseBonusConditions(item);
+        if (bonusConditions == null) {
+            warningLog.record(source.toString(), location + ".bonusConditions", "invalid child bonusConditions");
+            return null;
+        }
+        Map<String, Object> params = parseScalarParams(
+            source, location, item, Set.of("id", "targeting", "bonusConditions")
+        );
+        if (params == null) {
+            return null;
+        }
+        return new HybridChildEffect(id, params, targeting, bonusConditions);
+    }
+
+    private Map<String, Object> parseScalarParams(
+        Path source,
+        String location,
+        JsonNode item,
+        Set<String> reservedKeys
+    ) throws IOException {
+        Map<String, Object> params = new LinkedHashMap<>();
+        var fields = item.fields();
+        while (fields.hasNext()) {
+            var field = fields.next();
+            String key = field.getKey();
+            if (reservedKeys.contains(key)) {
+                continue;
+            }
+            JsonNode val = field.getValue();
+            if (val.isNumber()) {
+                double numeric = val.doubleValue();
+                boolean nonFinite = !Double.isFinite(numeric);
+                numeric = NumericValues.finiteOrMaximum(
+                    numeric,
+                    Integer.MAX_VALUE,
+                    warningLog,
+                    source.toString(),
+                    location + "." + key
+                );
+                if (nonFinite) {
+                    params.put(key, Integer.MAX_VALUE);
+                } else if (val.isIntegralNumber() && numeric >= Integer.MIN_VALUE && numeric <= Integer.MAX_VALUE) {
+                    params.put(key, (int) numeric);
+                } else {
+                    params.put(key, numeric);
+                }
+            } else if (val.isTextual()) {
+                params.put(key, val.textValue());
+            } else if (val.isBoolean()) {
+                params.put(key, val.booleanValue());
+            } else if (!val.isNull()) {
+                return null;
+            }
+        }
+        return params;
     }
 
     private static List<String> effectIds(JsonNode entry, String name) {

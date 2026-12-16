@@ -119,6 +119,13 @@ public sealed interface CombatPresentationEvent {
         int depth
     ) implements CombatPresentationEvent {}
 
+    record LingeringEffectStacksChanged(
+        int ownerEntityId,
+        String instanceId,
+        String effectId,
+        int stacks
+    ) implements CombatPresentationEvent {}
+
     record LingeringEffectExpired(
         int ownerEntityId,
         String instanceId,

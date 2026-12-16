@@ -167,6 +167,16 @@ public final class EnemyTemplateLoader {
                 }
             }
 
+            Integer realm = null;
+            if (entry.has("realm") && !entry.get("realm").isNull()) {
+                JsonNode realmNode = entry.get("realm");
+                if (!realmNode.isIntegralNumber() || !realmNode.canConvertToInt()) {
+                    invalid.add(invalidate(source, location, idStr, "realm must be an integer when provided"));
+                    continue;
+                }
+                realm = realmNode.intValue();
+            }
+
             if (!seenIds.add(id)) {
                 invalid.add(invalidate(source, location, idStr, "duplicate enemy ID among valid entries"));
                 continue;
@@ -183,7 +193,8 @@ public final class EnemyTemplateLoader {
                 passiveAbilities,
                 parsedAi.profile,
                 sprite,
-                portrait
+                portrait,
+                realm
             ));
         }
 

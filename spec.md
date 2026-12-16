@@ -22,7 +22,8 @@ This specification defines the complete core game engine, combat resolution pipe
 - `data/variables.json` — Game-wide numeric tuning constants and rules parameters (`"TODO"` placeholders for unspecified integer constants).
 - `data/talents.json` — Definitions of run-start Talents composed of registered `RunStartEffect` primitives.
 - `data/abilities.json` — Definitions of Active and Passive Abilities/Cards composed of registered `ImmediateEffect` and `LingeringEffect` primitives (with optional logical `icon` asset key).
-- `tools/ability-editor.html` — Local browser editor for ability JSON and localized names. It attempts to load `data/abilities.json` on startup. Open that file from the toolbar to enable direct saving where supported; otherwise, saving downloads a new copy. Effect IDs still need to be registered in the engine.
+- `tools/ability-editor.html` — Local browser editor for ability JSON and localized names. It attempts to load `data/abilities.json` on startup. Open that file from the toolbar to enable direct saving where supported; otherwise, saving downloads a new copy. The lingering-effect and status-effect dropdowns read `tools/lingering-effects.js` and `tools/status-effects.js`, which are generated from the engine registries when the engine compiles. Tests check both catalogs against the registries. Effect IDs still need to be registered in the engine.
+- `HCI/EFFECTS.md` — Authoritative reference detailing all 17 combat lifecycle trigger events, owner-matching rules, event-relative targeting, inline hybrid lingering effects, per-effect bonus conditions, and built-in status/immediate effects.
 - `data/enemies.json` — Definitions of enemy templates (`id`, `name`, `maxHp`, `speed`, `spiritRoots`, `baseQiDrawCount`, `activeAbilities`, `passiveAbilities`, optional data-driven `ai` profile, and optional logical `sprite` / `portrait` asset keys).
 - `tools/enemy-editor.html` — Local browser editor for enemy JSON and localized names. It attempts to load `data/enemies.json` and the ability catalog from `data/abilities.json` on startup; both files can also be opened manually.
 - `tools/locale-editor.js` — Shared local locale editing component required alongside both editor HTML files.
@@ -71,6 +72,7 @@ All registries are populated strictly at **application initialization**:
 
 #### Editing localized content names
 - Open either editor HTML file directly in a browser. Each attempts to load its project JSON files on startup, but browser restrictions may block local-file reads. If this happens, use the editor's **Open** controls to select the named files from `data/`. Opening a gameplay file with a writable handle enables direct saving where supported; otherwise save by downloading a copy.
+- Use the gameplay file's **Reload** button to reread it without restarting the editor. The enemy editor also has a separate reload button for its ability catalog. Unsaved gameplay changes require confirmation; if the browser did not provide a reusable file handle, select the file again using **Open**.
 - Keep `tools/locale-editor.js` beside both editor HTML files. Open the appropriate gameplay JSON, then use **Open locale JSON** to select an existing locale file or **New locale** to create an in-memory draft by language tag. Browsers require explicit file selection; the editors do not automatically read files from `data/localization/`.
 - Edit the English name in the gameplay file and the translated name separately. Each locale file uses `ability.<id>.name` or `enemy.<id>.name`; a blank translation removes that key and falls back to English. `en.json` is not used for content-name translations. A regional English locale such as `en-US.json` may contain them.
 - Save gameplay JSON and the locale separately. **Save locale** writes to a selected writable file when the browser supports it; otherwise download the locale JSON and place it in `data/localization/`. Downloaded drafts remain marked unsaved because the browser cannot confirm where they were stored. Other locale entries are preserved.
@@ -81,7 +83,7 @@ All registries are populated strictly at **application initialization**:
 ## 3. Data Models & Contracts
 
 ### 3.1 `variables.json` Contract
-- Must store all global rules constants. Explicit values from this spec are pre-populated; omitted global integer constants are initialized as `"TODO"`.
+- Must store all global rules constants, including integer constants and decimal attack multipliers (`vulnerable_attack_multiplier`, `weak_attack_multiplier`, `ferocity_attack_multiplier`). Explicit values from this spec are pre-populated; omitted global integer constants are initialized as `"TODO"`.
 - Per-entity stats (individual enemy HP/Speed, individual card costs) must **not** be stored here.
 
 ```json
@@ -92,6 +94,9 @@ All registries are populated strictly at **application initialization**:
   "max_spirit_root": 1024,
   "min_spirit_root": "TODO",
   "max_status_stacks": 65535,
+  "vulnerable_attack_multiplier": 1.4,
+  "weak_attack_multiplier": 0.75,
+  "ferocity_attack_multiplier": 1.1,
   "total_floors": 7,
   "min_columns_per_floor": 8,
   "max_columns_per_floor": 8,
@@ -145,17 +150,23 @@ All registries are populated strictly at **application initialization**:
 
 ### 3.5 Initial Talent and Ability JSON Contracts
 - `talents.json` contains a `talents` array. Each initial Talent entry has a front-facing `name`, unique `id`, and `effects` array of registered effect IDs.
-- `abilities.json` contains an `abilities` array. Each initial Ability entry has a front-facing `name`, unique `id`, `cost`, `type` (`ACTIVE` or `PASSIVE`), `targetingRules` (defaults to `["SELF"]` when omitted or empty), and an `effects` array of effect invocations (`EffectInvocation[]`). Each entry in `effects` may be either a parameterized object `{ "id": "<registeredEffectId>", ...params }` (e.g., `{ "id": "attack", "amount": 3 }`, `{ "id": "apply_status", "statusId": "poison", "stacks": 2 }`) or a bare registered effect ID string shorthand (`"<registeredEffectId>"`) for parameterless effects.
-- An Active Ability may optionally specify `bonusEffects` with a non-empty `conditions` array and a non-empty `effects` array. Conditions have a `type` and non-blank string `value`: `ID_EQUALS` matches the entire previous ability ID, and `ID_CONTAINS` matches a substring of it. Matching is case-sensitive and compares stable IDs, not display names. Any matching condition triggers the bonus once.
-- Existing `bonusEffects: { "previousAbilityId": "<abilityId>", "effects": [...] }` remains supported as an exact match. If both `previousAbilityId` and `conditions` are present, either may match. Every supplied condition must be valid; values are trimmed when loaded. Bonus effects use the same invocation format and effect-reference validation as normal effects. An omitted `bonusEffects` means no conditional bonus; invalid definitions are skipped and logged.
+- `abilities.json` contains an `abilities` array. Each initial Ability entry has a front-facing `name`, unique `id`, `cost`, `type` (`ACTIVE` or `PASSIVE`), `targetingRules` (defaults to `["SELF"]` when omitted or empty), and an `effects` array of effect invocations (`EffectInvocation[]`). Each entry in `effects` may be either a parameterized object `{ "id": "<registeredEffectId>", ...params }` (e.g., `{ "id": "attack", "amount": 3 }`, `{ "id": "apply_status", "statusId": "poison", "stacks": 2 }`) or a bare registered effect ID string shorthand (`"<registeredEffectId>"`) for parameterless effects. An optional non-empty `descriptionOverride` string may be provided to replace the auto-generated effect description when displayed.
+- An effect object may specify `"targeting": "SELF"`, `"ALL_ENEMIES"`, or `"ALL_ALLIES"` to override the ability's resolved targets for that effect. Omission, including string shorthand, inherits the ability's targets. The override applies to all ability effects, including passive abilities; it does not change ability target selection or require a second selected target. The ability's own targeting rules still apply even if every effect has an override. Group overrides use the living participants when the effect resolves, and `ALL_ALLIES` includes the actor. Invalid override values invalidate the ability and are logged.
+- For example, an enemy-targeted ability can use `"effects": [{"id":"attack","amount":3},{"id":"next_attack_damage","stacks":1,"targeting":"SELF"}]` to attack the selected enemy and grant the buff to its user.
+- **Per-Effect Extensible Bonus Conditions:** Top-level `bonusEffects` blocks are not supported. Instead, any standard effect invocation may specify an optional bonus condition group (`bonusConditions`: `{ "combinator": "OR" | "AND", "conditions": [...] }`). If omitted or empty, the effect always activates. Conditions use an extensible typed model; built-in previous-ability conditions are `ID_EQUALS`, `ID_CONTAINS`, `ID_NOT_EQUALS`, and `ID_NOT_CONTAINS` (case-sensitive against stable ability IDs, all evaluating to `false` when no previous Active Ability exists in the current combat). Top-level effects on `PASSIVE` abilities cannot have bonus conditions, whereas child immediate effects inside an inline hybrid lingering effect may have bonus conditions (even when that hybrid lingering effect is applied by a `PASSIVE` ability). Every supplied condition must be valid; values are trimmed when loaded, and invalid definitions are skipped and logged.
+- **Inline Hybrid Lingering Effects:** An effect invocation in `effects` may define an inline hybrid lingering effect specifying a `trigger` (any of the 17 `LifecycleEvent`s), initial `stacks`, `scaling` (`FIXED` or `PER_STACK`), a single `stackLoss` rule (`NONE`, `ON_TRIGGER`, `TURN_START`, `TURN_END`, or `ON_EVENT`, losing `amount` stacks or `ALL`), and a nested `effects` array of child immediate effects. Child immediate effects default to `SELF` (owner) and support `SELF`, `ALL_ENEMIES`, `ALL_ALLIES`, `RANDOM_ENEMY`, `EVENT_SOURCE`, and `EVENT_TARGET`, as well as optional per-effect bonus conditions. See `HCI/EFFECTS.md` for full trigger and targeting semantics.
 
 ```json
-"bonusEffects": {
-  "conditions": [
-    { "type": "ID_EQUALS", "value": "basic_attack" },
-    { "type": "ID_CONTAINS", "value": "sword" }
-  ],
-  "effects": [{ "id": "attack", "amount": 2 }]
+{
+  "id": "attack",
+  "amount": 2,
+  "bonusConditions": {
+    "combinator": "AND",
+    "conditions": [
+      { "type": "ID_CONTAINS", "value": "sword" },
+      { "type": "ID_NOT_CONTAINS", "value": "basic" }
+    ]
+  }
 }
 ```
 - `cost` is an array of Qi cost terms (`QiCostTerm[]`, where an empty array `[]` represents `0` cost; `PASSIVE` abilities must have an empty `cost`). Each term has a positive integer `amount` (`>= 1`) and a `kind`:
@@ -208,11 +219,13 @@ export type LifecycleEvent =
   | 'ON_DAMAGE_DEALT'
   | 'ON_DAMAGE_TAKEN'
   | 'ON_DAMAGE_TAKEN_BLOCK'
+  | 'ON_HEALED'
   | 'ON_BLOCK_GAINED'
   | 'ON_STATUS_APPLIED'
   | 'ON_QI_GAINED'
   | 'ON_QI_DRAWN'
   | 'ON_PARTICIPANT_DEFEATED'
+  | 'ON_ANY_PARTICIPANT_DEFEATED'
   | string; // Extensible
 
 export interface ModifierZones {
@@ -347,11 +360,13 @@ export interface RealmSlotConfig {
 5. **Abilities & Immediate Effects:**
    - **Active Abilities:** Manually activated during owner's turn by paying their Qi cost; repeatable in the same turn unless restricted (e.g., once per turn, once per combat, first action only).
    - **Passive Abilities:** Auto-activate at `ON_COMBAT_START` for `0` cost (`cost: []`).
-   - **Previous-Ability Bonus:** Each combatant separately tracks the ID of their last successfully activated Active Ability, initially absent for each new combat. The value persists across turns until that combatant successfully activates another Active Ability; other combatants' actions, Passive Abilities, and failed activations do not change it. Evaluate the bonus conditions against the previous value for the current activation; if any matches, resolve normal effects followed by bonus effects once as part of that same activation, subject to normal combat termination and trigger rules. Bonus effects use the activation's targets. A combatant's first Active Ability in a combat has no previous-ability bonus.
+   - If combat ends during an ability, its remaining normal and bonus effects do not run.
+   - **Per-Effect Bonus Conditions:** Each combatant separately tracks the ID of their last successfully activated Active Ability, initially absent for each new combat. The value persists across turns until that combatant successfully activates another Active Ability; other combatants' actions, Passive Abilities, and failed activations do not change it. For each effect in `effects` (in order), evaluate its optional `bonusConditions` immediately before that effect executes; if empty/omitted or satisfied (combining conditions via `OR` or `AND`), execute the effect, otherwise skip it. All previous-ability conditions (including negative conditions `ID_NOT_EQUALS` and `ID_NOT_CONTAINS`) evaluate to `false` when no previous Active Ability exists in the current combat. An ability may consist entirely of conditional effects.
    - **Qi Cost Forms & Payment:** An ability's `cost` is a list of Qi cost terms (`ELEMENT`, `SINGLE_ELEMENT`, and/or `ANY`), supporting a specific type of Qi, a specific combination of Qi (e.g., `1 Fire` + `1 Water`), any amount of a single type of Qi, any combination of Qi (e.g., `1 Fire` + `1 Any`), or distinct single-element groups (e.g., `2` of one Qi + `1` of a different Qi). An ability is affordable if and only if the participant's current Qi pools admit a valid assignment satisfying all terms simultaneously without exceeding any pool's stored Qi. For flexible terms (`SINGLE_ELEMENT`, `ANY`), the player chooses which stored Qi to spend upon activation (and baseline Enemy AI selects any valid payment).
    - **Attack:** Defaults to enemy target; deals modified damage absorbed by Block before HP.
    - **Defend:** Defaults to self target; grants modified Block. Block absorbs `Attack` and `Effect Damage`, but does **not** absorb Status Effect damage or direct HP-change effects.
-   - **Status Effects:** Each status is explicitly marked positive or negative and is capped at `65535` (`2^16 - 1`) stacks. Supports potency-scaling (e.g., `Poison`: `1` HP damage per stack at turn start), duration-scaling (e.g., `Vulnerable`: `+40%` incoming Attack damage regardless of stack count, `-1` stack at turn end), or both. Status damage bypasses Block, triggers `ON_DAMAGE_TAKEN` only (not `ON_DAMAGE_DEALT`), and status duration decreases after the status triggers.
+   - **Status Effects:** Each status is explicitly marked `POSITIVE` or `NEGATIVE` and is capped at `65535` (`2^16 - 1`) stacks. Supports potency-scaling (`Poison`: `1` HP Status damage per stack at turn start, no decay; `Strength`: `+1` `baseAdd` outgoing Attack damage per stack, always `>= 0`, no decay), duration-scaling (`Vulnerable`: `finalMult` multiplied by `vulnerable_attack_multiplier` from `variables.json` while `stacks > 0`, `-1` stack at turn end; `Weak`: outgoing Attack `finalMult` multiplied by `weak_attack_multiplier` from `variables.json` while `stacks > 0`, multiplicative with Vulnerable, `-1` stack at turn end), or both. Vulnerable and Weak decay by `1` at the end of the owner's turn (including the turn applied) and do not affect Effect Damage or Direct HP changes. Status damage bypasses Block, triggers `ON_DAMAGE_TAKEN` only (not `ON_DAMAGE_DEALT`), and status duration decreases after the status triggers.
+   - **Transfer Random Debuff (`transfer_random_debuff`):** Immediate effect with optional `stacks` (default `1`). Repeats `stacks` times: chooses a random active `NEGATIVE` Status Effect on the source target (lingering effects have no polarity and are excluded), removes `1` stack from the source target, and applies `1` stack to an opposing-side recipient (if the card targeted an enemy and this effect's target is `SELF`, uses the card's chosen enemy target if alive; otherwise picks a random living combatant on the opposing side). No-op if the source has no negative statuses or no living opponent exists; triggers `ON_STATUS_APPLIED` on the recipient.
    - For Attack and Effect Damage, `ON_DAMAGE_TAKEN_BLOCK` reports positive incoming damage before Block absorption; `ON_DAMAGE_TAKEN` reports positive damage reaching HP after Block absorption. Zero amounts do not trigger their corresponding event. Resolve lethal damage, then a revive if available, then defeat if the participant remains at zero HP.
    - **Effect Damage:** Unmodified flat damage (bypasses all modifier zones and Vulnerable), absorbed by Block first.
 6. **3-Zone Attack & Defend Formula:**
@@ -359,8 +374,12 @@ export interface RealmSlotConfig {
    - For multi-target abilities (`ALL_ENEMIES` / `ALL_ALLIES`), `ON_BEFORE_ATTACK_CALC` and `ON_BEFORE_DEFEND_CALC` modifiers evaluate for every target in the AoE.
 7. **Lingering Effect Lifecycle:**
    - Defined by `triggerEvent`, optional `conditions` (if false, no activation and no charge consumed), `stacking` magnitude scaling, and `expirationRules` (`Charges`, `Turns`, or `CombatDuration`; if any rule is satisfied, the effect terminates). Turn-based lingering effects expire after their turn-end triggers.
-   - Multiple applications of the same lingering effect increase its stacks; all lingering effects purge at combat end unless specified otherwise.
-   - `next_attack_damage` adds 1 final damage per stack to each outgoing Attack. It expires after its owner resolves an ability that directly performs an Attack, after all normal and bonus effects have resolved. It applies to every hit and target of that ability; non-Attack abilities and other participants' actions do not consume it. Attacks independently caused by lingering triggers do not consume the effect.
+   - Multiple applications of the same lingering effect increase its stacks (for inline hybrid lingering effects, re-applying an identical definition merges stacks); all lingering effects purge at combat end unless specified otherwise. Lingering effects have no positive/negative polarity.
+   - Inline hybrid lingering effects bind to any of the 17 lifecycle events (firing when the owner matches the event's owner rule, or for all active participants on `ON_COMBAT_START` and `ON_ANY_PARTICIPANT_DEFEATED`), scale child immediate effects as `FIXED` or `PER_STACK` (evaluated before `ON_TRIGGER` stack loss), apply a single `stackLoss` rule (`NONE`, `ON_TRIGGER`, `TURN_START`, `TURN_END`, or `ON_EVENT`), and support child targeting (`SELF`, `ALL_ENEMIES`, `ALL_ALLIES`, `RANDOM_ENEMY`, `EVENT_SOURCE`, `EVENT_TARGET`, defaulting to `SELF`) and child per-effect bonus conditions.
+   - `next_attack_damage` adds 1 **`baseAdd`** damage per stack to each outgoing Attack (so it is scaled by multipliers such as Vulnerable and Weak). At the end of an ability that directly performs an Attack, consume the stacks present for its last direct Attack; stacks added after that Attack persist. Stacks added between hits affect subsequent hits and are consumed if another direct Attack follows. Eligible stacks remain effective across all hits and targets until ability resolution; non-Attack abilities and other participants' actions do not consume them. Attacks independently caused by lingering triggers do not consume the effect.
+   - `next_heal_damage` triggers on `ON_HEALED` for its owner (including overheals at full HP). On trigger, if at least one living enemy exists on the opposite side, it consumes `1` stack and deals Effect damage equal to the attempted heal amount to a random living enemy.
+   - `ferocity` multiplies outgoing Attack damage in the `bonusMult` zone additively per stack (`1 + (ferocity_attack_multiplier - 1) * stacks`, where `ferocity_attack_multiplier` defaults to `1.1` in `variables.json`). It does not affect Effect Damage or Direct HP changes. At the end of an ability that directly performs an Attack while `ferocity` is active, it consumes `1` stack.
+   - `sharpness` adds `+1` per stack (unbounded stacking) to the `bonusAdd` zone of the next singular outgoing Attack and expires immediately after that single attack (so only the first hit of a multi-hit card benefits). It does not decay on turn end and only expires on attack (or at combat end).
 8. **Qi Pools & Spirit Weighting:**
    - Five pools (`metal`, `wood`, `water`, `fire`, `earth`), each independently capped at `1024` (overflow on `Gain Qi` triggers `ON_QI_GAINED` once with the attempted amount, without increasing stored Qi above `1024`; the per-effect activation guard prevents recursive reactivation in the same chain).
    - `Gain Qi` grants fixed element/amount; `Draw Qi` samples `N` units sequentially (`N` from `variables.json` by Realm + lingering modifiers), firing `ON_QI_DRAWN` plus `ON_QI_GAINED` for each drawn element where stored Qi was below the `1024` limit.
@@ -380,9 +399,11 @@ export interface RealmSlotConfig {
 - [ ] **Given** a participant with `Speed = 0` alongside an active actor with `Speed = 50`, **when** the turn gauge advances, **then** the `Speed = 0` unit gains `0` gauge and acts only if already ready; if all units have `Speed <= 0` (`threshold <= 0`), readiness is skipped and combat immediately ends in player defeat.
 - [ ] **Given** multiple ready actors, **when** the scheduler chooses the next actor, **then** it orders them by accumulated gauge descending, Speed descending, player priority, and entity ID ascending; it processes ready actors before advancing time.
 - [ ] **Given** a participant at turn start with `10` Block, `3` stacks of Poison, and an `ON_TURN_START` lingering effect, **when** turn upkeep executes, **then** Poison deals `3` HP damage bypassing Block (`ON_DAMAGE_TAKEN` fired, `ON_DAMAGE_DEALT` not fired), Block halves to `5`, Qi is drawn, and `ON_TURN_START` lingering effects execute in that exact sequence.
-- [ ] **Given** a combatant successfully activates `basic_attack`, **when** they later activate an ability with a `basic_attack` previous-ability bonus, including on a later turn, **then** its normal effects resolve before its bonus effects; other combatants' actions, passive activations, and failed activations do not break the match.
-- [ ] **Given** a combatant has no previous Active Ability in a new combat or last successfully activated a different ability, **when** they activate an ability with a previous-ability bonus, **then** its bonus effects do not run; a successful activation becomes that combatant's new previous ability.
-- [ ] **Given** multiple previous-ability conditions, **when** the last active ability ID matches any exact or substring condition, **then** bonus effects run once; matching is case-sensitive and no condition matches when there is no previous ability.
+- [ ] **Given** a combatant successfully activates `basic_attack`, **when** they later activate an ability whose effects include `basic_attack` per-effect bonus conditions, including on a later turn, **then** each effect resolves in its listed order when its conditions are satisfied; other combatants' actions, passive activations, and failed activations do not break the match.
+- [ ] **Given** a combatant has no previous Active Ability in a new combat or last successfully activated a different ability, **when** they activate an ability with per-effect previous-ability conditions (including negative conditions `ID_NOT_EQUALS` / `ID_NOT_CONTAINS`), **then** those conditional effects do not run when there is no previous ability; a successful activation becomes that combatant's new previous ability.
+- [ ] **Given** multiple per-effect conditions combined with `OR` or `AND`, **when** evaluated immediately before the effect executes, **then** `OR` triggers if any condition matches and `AND` triggers only if all match; matching is case-sensitive.
+- [ ] **Given** an ability that targets an enemy and applies a self-targeted effect, **when** it resolves, **then** the effect applies to the user while effects without overrides use the selected enemy.
+- [ ] **Given** an Attack ability that grants `next_attack_damage`, **when** stacks are granted before an Attack they boost that and later hits and are consumed at resolution; stacks granted after the last Attack remain for a later ability.
 - [ ] **Given** `max_spirit_root = 100`, **when** Spirit Roots are rolled pre-run, **then** values `0..50` are sampled at twice the frequency of values `51..100`, and locking `2` Talents multiplies `baseTalentRerollCost` by `4` (`2^2`).
 - [ ] **Given** a CSV reward pool where all eligible rows compute `finalWeight <= 0` after applying negative element modifiers, **when** generating a reward offering, **then** the always-valid backup pool is used, no duplicate rewards or already-owned cards appear, and the number offered is at most `3`.
 - [ ] **Given** a player in Realm 1 with `100` max HP, `1` current HP, and sufficient Cultivation Points, **when** triggering a Breakthrough after completing a node, **then** Realm becomes `2`, `maxHP` becomes `200`, `currentHP` heals to `101`, slots update to `4` Active / `1` Passive, and cumulative Cultivation Points remain unspent.

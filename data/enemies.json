@@ -34,8 +34,8 @@
       },
       "baseQiDrawCount": 3,
       "activeAbilities": [
-        "basic_attack",
-        "double_attack"
+        "double_attack",
+        "sword_basic"
       ],
       "passiveAbilities": [],
       "ai": {}
@@ -73,7 +73,7 @@
       },
       "baseQiDrawCount": 8,
       "activeAbilities": [
-        "basic_attack"
+        "wood_fragrance"
       ],
       "passiveAbilities": [],
       "ai": {}
@@ -93,6 +93,226 @@
       "baseQiDrawCount": 0,
       "activeAbilities": [
         "basic_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 6,
+      "name": "Sword Rack",
+      "maxHp": 40,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 10,
+        "WOOD": 0,
+        "WATER": 0,
+        "FIRE": 0,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 3,
+      "activeAbilities": [
+        "sword_basic",
+        "sword_block",
+        "double_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "sword_basic",
+              "sword_block",
+              "double_attack"
+            ],
+            "target": "PLAYER",
+            "requireFullQiUpfront": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "name": "Hunter",
+      "maxHp": 40,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 10,
+        "WOOD": 10,
+        "WATER": 10,
+        "FIRE": 10,
+        "EARTH": 10
+      },
+      "baseQiDrawCount": 3,
+      "activeAbilities": [
+        "basic_attack",
+        "enemy_snipe",
+        "enemy_ambush"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "enemy_ambush",
+              "enemy_ambush",
+              "enemy_snipe"
+            ],
+            "target": "PLAYER"
+          },
+          {
+            "combo": [
+              "enemy_ambush",
+              "enemy_snipe"
+            ],
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "name": "Fortune",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "random_attack",
+        "random_defend",
+        "random_heal"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 9,
+      "name": "Minor Beast",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_bite"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 10,
+      "name": "Elemental Disciple: Fire",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 5,
+        "WATER": 0,
+        "FIRE": 10,
+        "EARTH": 5
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "wood_fragrance",
+        "fire_scorch",
+        "fire_burn",
+        "basic_fire"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "wood_fragrance",
+              "fire_burn"
+            ],
+            "target": "PLAYER"
+          },
+          {
+            "combo": [
+              "wood_fragrance",
+              "fire_scorch"
+            ],
+            "target": "PLAYER"
+          },
+          {
+            "ability": "wood_fragrance",
+            "when": {
+              "selfHpPercentBelow": 30
+            },
+            "target": "PLAYER",
+            "maxConsecutive": 1
+          },
+          {
+            "ability": "basic_fire",
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "Elemental Disciple: Wood",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 10,
+        "WATER": 5,
+        "FIRE": 5,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "wood_fragrance",
+        "wood_thorn",
+        "basic_wood",
+        "water_heal"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "water_heal",
+              "wood_fragrance"
+            ],
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "name": "Elemental Disciple: Metal",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 10,
+        "WOOD": 0,
+        "WATER": 5,
+        "FIRE": 0,
+        "EARTH": 5
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_metal",
+        "metal_strike",
+        "metal_block"
       ],
       "passiveAbilities": [],
       "ai": {}

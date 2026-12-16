@@ -63,7 +63,7 @@
       "effects": [
         {
           "id": "attack",
-          "amount": 6
+          "amount": 5
         }
       ]
     },
@@ -84,7 +84,7 @@
       "effects": [
         {
           "id": "attack",
-          "amount": 6
+          "amount": 5
         }
       ]
     },
@@ -105,7 +105,7 @@
       "effects": [
         {
           "id": "attack",
-          "amount": 6
+          "amount": 5
         }
       ]
     },
@@ -126,12 +126,12 @@
       "effects": [
         {
           "id": "attack",
-          "amount": 6
+          "amount": 5
         }
       ]
     },
     {
-      "id": "Earth Spike",
+      "id": "basic_earth",
       "name": "Earth Spike",
       "type": "ACTIVE",
       "cost": [
@@ -147,7 +147,7 @@
       "effects": [
         {
           "id": "attack",
-          "amount": 6
+          "amount": 5
         }
       ]
     },
@@ -219,7 +219,8 @@
       "effects": [
         {
           "id": "draw_qi",
-          "amount": 5
+          "amount": 5,
+          "targeting": "SELF"
         },
         {
           "id": "attack",
@@ -268,24 +269,450 @@
       "name": "Sword Block",
       "type": "ACTIVE",
       "cost": [],
-      "targetingRules": [],
+      "targetingRules": [
+        "SELF"
+      ],
       "effects": [
         {
           "id": "apply_lingering",
           "lingeringId": "next_attack_damage",
           "stacks": 2
+        },
+        {
+          "id": "apply_lingering",
+          "lingeringId": "next_attack_damage",
+          "stacks": 2,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_EQUALS",
+                "value": "sword_basic"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "wood_fragrance",
+      "name": "Wood Art: Fragrance",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "wood"
         }
       ],
-      "bonusEffects": {
-        "previousAbilityId": "sword_basic",
-        "effects": [
-          {
-            "id": "apply_lingering",
-            "lingeringId": "next_attack_damage",
-            "stacks": 2
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "direct_hp",
+          "amount": 3
+        },
+        {
+          "id": "direct_hp",
+          "amount": 4,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "water"
+              }
+            ]
           }
-        ]
-      }
+        }
+      ]
+    },
+    {
+      "id": "enemy_snipe",
+      "name": "Snipe",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 2
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "id": "enemy_ambush",
+      "name": "Ambush",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "apply_lingering",
+          "lingeringId": "next_attack_damage",
+          "stacks": 10,
+          "targeting": "SELF"
+        }
+      ]
+    },
+    {
+      "id": "passive_generate_qi_start",
+      "name": "Qi Storage",
+      "type": "PASSIVE",
+      "cost": [],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "draw_qi",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "id": "enemy_bite",
+      "name": "Bite",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "id": "random_attack",
+      "name": "Wheel of Fortune",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 8
+        }
+      ],
+      "descriptionOverride": "Roll of the dice!"
+    },
+    {
+      "id": "random_defend",
+      "name": "Wheel of Fortune",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "defend",
+          "amount": 8
+        }
+      ],
+      "descriptionOverride": "Roll of the dice!"
+    },
+    {
+      "id": "random_heal",
+      "name": "Wheel of Fortune",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "direct_hp",
+          "amount": 8
+        }
+      ],
+      "descriptionOverride": "Roll of the dice!"
+    },
+    {
+      "id": "fire_scorch",
+      "name": "Fire Art: Scorch",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "fire"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 4
+        },
+        {
+          "id": "direct_hp",
+          "amount": -4,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "wood"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "fire_burn",
+      "name": "Fire Art: Burn",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        },
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "fire"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "direct_hp",
+          "amount": -5
+        },
+        {
+          "id": "direct_hp",
+          "amount": -3,
+          "targeting": "SELF"
+        },
+        {
+          "id": "direct_hp",
+          "amount": -6,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "wood"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "wood_thorn",
+      "name": "Wood Art: Thorn",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "wood"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 3
+        },
+        {
+          "id": "attack",
+          "amount": 3
+        },
+        {
+          "id": "direct_hp",
+          "amount": 3,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "water"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "water_heal",
+      "name": "Water Art: Soothe",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "water"
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "direct_hp",
+          "amount": 4
+        },
+        {
+          "id": "direct_hp",
+          "amount": 4,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "metal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "water_scald",
+      "name": "Water Art: Scald",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "water"
+        },
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "next_heal_damage",
+          "stacks": 1
+        },
+        {
+          "id": "next_heal_damage",
+          "stacks": 1,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "metal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "metal_strike",
+      "name": "Metal Art: Strike",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "metal"
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 6
+        },
+        {
+          "id": "sharpness",
+          "stacks": 2,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "earth"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "metal_block",
+      "name": "Metal Art: Guard",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "metal"
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "defend",
+          "amount": 4
+        },
+        {
+          "id": "sharpness",
+          "stacks": 4
+        }
+      ]
     }
   ]
 }

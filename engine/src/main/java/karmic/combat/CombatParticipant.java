@@ -4,6 +4,7 @@ import karmic.combat.EnemyEncounterModels.CombatSide;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.HybridLingeringDefinition;
 import karmic.engine.EngineContracts.StatusPolarity;
 
 import java.util.ArrayList;
@@ -408,6 +409,7 @@ public final class CombatParticipant {
         private final String triggerEvent;
         private final int ownerEntityId;
         private final boolean persistAfterCombat;
+        private final HybridLingeringDefinition hybridDefinition;
         private int stacks;
         private Integer remainingCharges;
         private Integer remainingTurns;
@@ -422,6 +424,30 @@ public final class CombatParticipant {
             Integer remainingTurns,
             boolean persistAfterCombat
         ) {
+            this(
+                instanceId,
+                effectId,
+                triggerEvent,
+                ownerEntityId,
+                stacks,
+                remainingCharges,
+                remainingTurns,
+                persistAfterCombat,
+                null
+            );
+        }
+
+        public ActiveLingeringEffect(
+            String instanceId,
+            String effectId,
+            String triggerEvent,
+            int ownerEntityId,
+            int stacks,
+            Integer remainingCharges,
+            Integer remainingTurns,
+            boolean persistAfterCombat,
+            HybridLingeringDefinition hybridDefinition
+        ) {
             this.instanceId = Objects.requireNonNull(instanceId, "instanceId must not be null");
             this.effectId = Objects.requireNonNull(effectId, "effectId must not be null");
             this.triggerEvent = Objects.requireNonNull(triggerEvent, "triggerEvent must not be null");
@@ -430,6 +456,11 @@ public final class CombatParticipant {
             this.remainingCharges = remainingCharges;
             this.remainingTurns = remainingTurns;
             this.persistAfterCombat = persistAfterCombat;
+            this.hybridDefinition = hybridDefinition;
+        }
+
+        public HybridLingeringDefinition hybridDefinition() {
+            return hybridDefinition;
         }
 
         public String instanceId() {

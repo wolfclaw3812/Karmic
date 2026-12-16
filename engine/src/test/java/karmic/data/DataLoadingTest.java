@@ -168,60 +168,66 @@ public final class DataLoadingTest {
     }
 
     @Test
-    void loadsAndValidatesPreviousAbilityBonusEffects(@TempDir Path directory) throws IOException {
+    void loadsEffectTargetingAndRejectsInvalidOverrides(@TempDir Path directory) throws IOException {
         Path file = directory.resolve("abilities.json");
         Files.writeString(file, """
             {"abilities":[
-              {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"previousAbilityId":"starter","effects":[{"id":"attack","amount":3},"attack"]}},
-              {"id":"normal","name":"Normal","type":"ACTIVE","cost":[],"effects":["attack"]},
-              {"id":"unknown","name":"Unknown","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"previousAbilityId":"starter","effects":["missing"]}},
-              {"id":"empty","name":"Empty","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"previousAbilityId":"starter","effects":[]}},
-              {"id":"bad-id","name":"Bad ID","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"previousAbilityId":"","effects":["attack"]}},
-              {"id":"passive","name":"Passive","type":"PASSIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"previousAbilityId":"starter","effects":["attack"]}}
+              {"id":"valid","name":"Valid","type":"ACTIVE","cost":[],
+               "effects":["attack",{"id":"attack","amount":2,"targeting":"SELF"},
+                 {"id":"attack","targeting":"ALL_ENEMIES"},{"id":"attack","targeting":"ALL_ALLIES"},
+                 {"id":"attack","targeting":"SELF","bonusConditions":{"combinator":"OR","conditions":[{"type":"ID_EQUALS","value":"starter"}]}}]},
+              {"id":"unknown","name":"Unknown","type":"ACTIVE","cost":[],
+               "effects":[{"id":"attack","targeting":"TARGET_ENEMY"}]},
+              {"id":"null","name":"Null","type":"ACTIVE","cost":[],
+               "effects":[{"id":"attack","targeting":null}]},
+              {"id":"bad-array","name":"Bad array","type":"ACTIVE","cost":[],
+               "effects":[{"id":"attack","targeting":[]}]}
             ]}
             """);
-        WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+        WarningLog log = new WarningLog(directory.resolve("warnings.log"));
         EffectRegistry<StubEffect> registry = new EffectRegistry<>();
         registry.initialize(List.of(new StubEffect("attack")));
         ContentLoadResult<Ability> result = new ContentLoader(log).loadAbilities(file, registry);
-        check(result.validEntries().size() == 2 && result.invalidEntries().size() == 4,
-            "only valid bonus effects should load");
-        var bonus = result.validEntries().get(0).bonusEffects();
-        check(bonus.previousAbilityId().equals("starter") && bonus.effects().size() == 2
-                && bonus.effects().get(0).params().get("amount").equals(3),
-            "bonus effects must retain the previous ID and parsed effect parameters");
-        check(result.validEntries().get(1).bonusEffects() == null, "bonus effects are optional");
-        String diagnostics = Files.readString(log.path());
-        check(diagnostics.contains("unknown effect ID: missing")
-                && diagnostics.contains("bonusEffects must contain")
-                && diagnostics.contains("only allowed on ACTIVE"),
-            "invalid bonus definitions must be logged");
+        check(result.validEntries().size() == 1 && result.invalidEntries().size() == 3,
+            "only effects with valid targeting overrides should load");
+        Ability ability = result.validEntries().get(0);
+        check(ability.effects().get(0).targeting() == null
+                && ability.effects().get(1).targeting() == EngineContracts.EffectTargeting.SELF
+                && ability.effects().get(2).targeting() == EngineContracts.EffectTargeting.ALL_ENEMIES
+                && ability.effects().get(3).targeting() == EngineContracts.EffectTargeting.ALL_ALLIES
+                && ability.effects().get(4).targeting() == EngineContracts.EffectTargeting.SELF,
+            "effect targeting must be retained, and shorthand must inherit");
+        check(ability.effects().get(1).params().equals(Map.of("amount", 2)),
+            "targeting metadata must not be passed as an effect parameter");
+        check(Files.readString(log.path()).contains("effect targeting must be SELF, ALL_ENEMIES, or ALL_ALLIES"),
+            "invalid targeting must be logged explicitly");
     }
 
     @Test
-    void loadsAndRejectsPreviousAbilityConditions(@TempDir Path directory) throws IOException {
+    void loadsAndValidatesPerEffectBonusConditionsAndRejectsLegacyBonusEffects(@TempDir Path directory) throws IOException {
         Path file = directory.resolve("abilities.json");
         Files.writeString(file, """
             {"abilities":[
-              {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"previousAbilityId":"legacy","conditions":[
-                 {"type":"ID_EQUALS","value":"exact"},{"type":"ID_CONTAINS","value":" sword "}
-               ],"effects":["attack"]}},
-              {"id":"substring","name":"Substring","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"conditions":[{"type":"ID_CONTAINS","value":"sword"}],"effects":["attack"]}},
-              {"id":"empty","name":"Empty","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"conditions":[],"effects":["attack"]}},
-              {"id":"unknown","name":"Unknown","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"conditions":[{"type":"UNKNOWN","value":"x"}],"effects":["attack"]}},
-              {"id":"missing","name":"Missing","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"conditions":[{"type":"ID_CONTAINS","value":" "}],"effects":["attack"]}},
-              {"id":"bad-legacy","name":"Bad legacy","type":"ACTIVE","cost":[],"effects":["attack"],
-               "bonusEffects":{"previousAbilityId":"","conditions":[{"type":"ID_EQUALS","value":"ok"}],"effects":["attack"]}}
+              {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],"effects":[
+                "attack",
+                {"id":"attack","amount":3,"bonusConditions":{"combinator":"AND","conditions":[
+                  {"type":"ID_CONTAINS","value":" sword "},
+                  {"type":"ID_NOT_CONTAINS","value":"basic"},
+                  {"type":"ID_NOT_EQUALS","value":"sword_bad"}
+                ]}}
+              ]},
+              {"id":"normal","name":"Normal","type":"ACTIVE","cost":[],"effects":["attack"]},
+              {"id":"legacy","name":"Legacy","type":"ACTIVE","cost":[],"effects":["attack"],
+               "bonusEffects":{"previousAbilityId":"starter","effects":["attack"]}},
+              {"id":"passive-top-cond","name":"Passive","type":"PASSIVE","cost":[],"effects":[
+                {"id":"attack","bonusConditions":{"conditions":[{"type":"ID_EQUALS","value":"starter"}]}}
+              ]},
+              {"id":"unknown-cond","name":"Unknown","type":"ACTIVE","cost":[],"effects":[
+                {"id":"attack","bonusConditions":{"conditions":[{"type":"UNKNOWN","value":"x"}]}}
+              ]},
+              {"id":"blank-cond","name":"Blank","type":"ACTIVE","cost":[],"effects":[
+                {"id":"attack","bonusConditions":{"conditions":[{"type":"ID_CONTAINS","value":" "}]}}
+              ]}
             ]}
             """);
         WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
@@ -229,13 +235,93 @@ public final class DataLoadingTest {
         registry.initialize(List.of(new StubEffect("attack")));
         ContentLoadResult<Ability> result = new ContentLoader(log).loadAbilities(file, registry);
         check(result.validEntries().size() == 2 && result.invalidEntries().size() == 4,
-            "malformed previous-ability conditions must be rejected");
-        var bonus = result.validEntries().get(0).bonusEffects();
-        check(bonus.previousAbilityId().equals("legacy") && bonus.conditions().size() == 2
-                && bonus.conditions().get(1).value().equals("sword"),
-            "legacy and new conditions must both load, with trimmed values");
-        check(Files.readString(log.path()).contains("valid previous ability conditions"),
-            "invalid condition definitions must be logged");
+            "only valid per-effect bonus conditions should load and legacy bonusEffects must be rejected");
+        var condGroup = result.validEntries().get(0).effects().get(1).bonusConditions();
+        check(condGroup != null
+                && condGroup.combinator() == EngineContracts.ConditionCombinator.AND
+                && condGroup.conditions().size() == 3
+                && condGroup.evaluate(new EngineContracts.ConditionEvaluationContext("sword_slash"))
+                && !condGroup.evaluate(new EngineContracts.ConditionEvaluationContext("sword_basic"))
+                && !condGroup.evaluate(new EngineContracts.ConditionEvaluationContext("sword_bad"))
+                && !condGroup.evaluate(new EngineContracts.ConditionEvaluationContext(null)),
+            "AND combinator, negative conditions, trimmed values, and null-previous=false must work");
+        check(!result.validEntries().get(1).effects().get(0).hasBonusConditions(),
+            "bonus conditions are optional");
+        String diagnostics = Files.readString(log.path());
+        check(diagnostics.contains("top-level bonusEffects is no longer supported")
+                && diagnostics.contains("PASSIVE Abilities cannot have top-level bonusConditions"),
+            "legacy bonusEffects and PASSIVE top-level conditions must be logged");
+    }
+
+    @Test
+    void loadsHybridLingeringIncludingPassiveWithConditionalChildEffects(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("abilities.json");
+        Files.writeString(file, """
+            {"abilities":[
+              {"id":"passive_hybrid","name":"Passive Hybrid","type":"PASSIVE","cost":[],"effects":[
+                {"id":"hybrid_lingering","trigger":"ON_ANY_PARTICIPANT_DEFEATED","stacks":2,"scaling":"PER_STACK",
+                 "stackLoss":{"kind":"ON_TRIGGER","amount":1},
+                 "effects":[
+                   {"id":"attack","amount":3,"targeting":"RANDOM_ENEMY",
+                    "bonusConditions":{"combinator":"OR","conditions":[{"type":"ID_CONTAINS","value":"fire"}]}}
+                 ]}
+              ]},
+              {"id":"bad_trigger","name":"Bad Trigger","type":"ACTIVE","cost":[],"effects":[
+                {"id":"hybrid_lingering","trigger":"NOT_AN_EVENT","stacks":1,"effects":["attack"]}
+              ]},
+              {"id":"bad_child","name":"Bad Child","type":"ACTIVE","cost":[],"effects":[
+                {"id":"hybrid_lingering","trigger":"ON_TURN_START","stacks":1,"effects":["missing"]}
+              ]}
+            ]}
+            """);
+        WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+        EffectRegistry<StubEffect> registry = new EffectRegistry<>();
+        registry.initialize(List.of(new StubEffect("attack")));
+        ContentLoadResult<Ability> result = new ContentLoader(log).loadAbilities(file, registry);
+        check(result.validEntries().size() == 1 && result.invalidEntries().size() == 2,
+            "PASSIVE hybrid lingering with conditional child effects must load while invalid hybrids fail");
+        var hybrid = result.validEntries().get(0).effects().get(0).hybridLingering();
+        check(hybrid != null
+                && hybrid.triggerEvent().equals("ON_ANY_PARTICIPANT_DEFEATED")
+                && hybrid.stacks() == 2
+                && hybrid.scaling() == EngineContracts.HybridScalingMode.PER_STACK
+                && hybrid.stackLoss().kind() == EngineContracts.HybridStackLossKind.ON_TRIGGER
+                && hybrid.effects().get(0).targeting() == EngineContracts.HybridChildTargeting.RANDOM_ENEMY
+                && hybrid.effects().get(0).bonusConditions() != null,
+            "hybrid lingering fields must be parsed and retained");
+    }
+
+    @Test
+    void loadsAndValidatesIntegerRealmOnAbilitiesAndEnemies(@TempDir Path directory) throws IOException {
+        Path abilitiesFile = directory.resolve("abilities.json");
+        Files.writeString(abilitiesFile, """
+            {"abilities":[
+              {"id":"a1","name":"A1","type":"ACTIVE","cost":[],"realm":3,"effects":["attack"]},
+              {"id":"a2","name":"A2","type":"ACTIVE","cost":[],"effects":["attack"]},
+              {"id":"a_bad","name":"ABad","type":"ACTIVE","cost":[],"realm":1.5,"effects":["attack"]}
+            ]}
+            """);
+        Path enemiesFile = directory.resolve("enemies.json");
+        Files.writeString(enemiesFile, """
+            {"enemies":[
+              {"id":1,"name":"E1","realm":2,"maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]},
+              {"id":2,"name":"E2","maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]},
+              {"id":3,"name":"EBad","realm":"two","maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]}
+            ]}
+            """);
+        WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+        EffectRegistry<StubEffect> registry = new EffectRegistry<>();
+        registry.initialize(List.of(new StubEffect("attack")));
+        ContentLoadResult<Ability> abilities = new ContentLoader(log).loadAbilities(abilitiesFile, registry);
+        check(abilities.validEntries().size() == 2 && abilities.invalidEntries().size() == 1
+                && Integer.valueOf(3).equals(abilities.validEntries().get(0).realm())
+                && abilities.validEntries().get(1).realm() == null,
+            "ability realm must parse as optional integer and reject non-integers");
+        var enemies = new karmic.combat.EnemyTemplateLoader(log).loadEnemies(enemiesFile, abilities.validEntries());
+        check(enemies.validEntries().size() == 2 && enemies.invalidEntries().size() == 1
+                && Integer.valueOf(2).equals(enemies.validEntries().get(0).realm())
+                && enemies.validEntries().get(1).realm() == null,
+            "enemy realm must parse as optional integer and reject non-integers");
     }
 
     @Test

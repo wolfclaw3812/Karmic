@@ -14,6 +14,7 @@ import karmic.combat.CombatEvents.BlockGainedPayload;
 import karmic.combat.CombatEvents.CombatStartPayload;
 import karmic.combat.CombatEvents.DamageKind;
 import karmic.combat.CombatEvents.DamagePayload;
+import karmic.combat.CombatEvents.HealPayload;
 import karmic.combat.CombatEvents.ModifierCalcPayload;
 import karmic.combat.CombatEvents.MutableModifierZones;
 import karmic.combat.CombatEvents.ParticipantDefeatedPayload;
@@ -41,11 +42,19 @@ import karmic.combat.EnemyEncounterModels.EnemyTemplate;
 import karmic.combat.EnemyEncounterModels.PlayerCombatSetup;
 import karmic.engine.ActionActivationTracker;
 import karmic.engine.EffectRegistries;
+import karmic.engine.EngineContracts;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityEffectDefinition;
 import karmic.engine.EngineContracts.AbilityType;
+import karmic.engine.EngineContracts.ConditionEvaluationContext;
 import karmic.engine.EngineContracts.EffectInvocation;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.HybridChildEffect;
+import karmic.engine.EngineContracts.HybridChildTargeting;
+import karmic.engine.EngineContracts.HybridLingeringDefinition;
+import karmic.engine.EngineContracts.HybridScalingMode;
+import karmic.engine.EngineContracts.HybridStackLossKind;
+import karmic.engine.EngineContracts.HybridStackLossRule;
 import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.StatusEffectDefinition;
 import karmic.engine.EngineContracts.StatusPolarity;
@@ -1041,6 +1050,7 @@ public final class CombatSession {
 
             // 5. Trigger ON_TURN_START Lingering Effects
             dispatchEvent(CombatEvents.ON_TURN_START, new TurnPayload(actor.entityId()));
+            applyTurnHybridStackLoss(actor, HybridStackLossKind.TURN_START);
             checkCombatOutcome();
         });
     }
@@ -1106,6 +1116,7 @@ public final class CombatSession {
 
                 // 3. Trigger ON_TURN_END Lingering Effects
                 dispatchEvent(CombatEvents.ON_TURN_END, new TurnPayload(actor.entityId()));
+                applyTurnHybridStackLoss(actor, HybridStackLossKind.TURN_END);
 
                 // Update turn-based lingering effects on actor AFTER turn-end triggers
                 for (ActiveLingeringEffect effect : List.copyOf(actor.lingeringEffectsInternal())) {
@@ -1152,7 +1163,7 @@ public final class CombatSession {
                     CombatEvents.ON_ABILITY_ACTIVATED,
                     new AbilityActivatedPayload(participant.entityId(), passive, targets)
                 );
-                resolveAbilityEffects(participant, passive, targets, false);
+                resolveAbilityEffects(participant, passive, targets);
                 checkCombatOutcome();
             });
         }
@@ -1183,8 +1194,6 @@ public final class CombatSession {
         }
         Map<Element, Integer> spent = actor.qiPool().spend(ability.cost(), chosenQiPayment);
         actor.recordAbilityUse(ability.id());
-        boolean applyBonus = ability.bonusEffects() != null
-            && ability.bonusEffects().matchesPreviousAbility(actor.previousActiveAbilityId());
 
         runDiscreteAction(() -> {
             emit(new CombatPresentationEvent.AbilityActivated(
@@ -1195,7 +1204,7 @@ public final class CombatSession {
                 new AbilityActivatedPayload(actor.entityId(), ability, targets)
             );
             if (!isEnded() && actor.isAlive()) {
-                resolveAbilityEffects(actor, ability, targets, applyBonus);
+                resolveAbilityEffects(actor, ability, targets);
             }
             checkCombatOutcome();
         });
@@ -1203,21 +1212,18 @@ public final class CombatSession {
     }
 
     private void resolveAbilityEffects(
-        CombatParticipant actor, Ability ability, List<Integer> targets, boolean applyBonus
+        CombatParticipant actor, Ability ability, List<Integer> targets
     ) {
         AbilityExecution execution = new AbilityExecution(actor.entityId());
         abilityExecutionStack.push(execution);
         try {
             executeEffectInvocations(actor, ability.effects(), targets);
-            if (applyBonus) {
-                executeEffectInvocations(actor, ability.bonusEffects().effects(), targets);
-            }
         } finally {
             abilityExecutionStack.pop();
         }
         if (!isEnded()) {
             dispatchEvent(CombatEvents.ON_ABILITY_RESOLVED,
-                new AbilityResolvedPayload(actor.entityId(), ability, execution.performedAttack));
+                new AbilityResolvedPayload(actor.entityId(), ability, execution.performedAttack, execution.attackEffectStacks));
         }
     }
 
@@ -1228,15 +1234,33 @@ public final class CombatSession {
             if (isEnded()) {
                 return;
             }
+            if (invocation.hasBonusConditions()
+                && !invocation.bonusConditions().evaluate(new ConditionEvaluationContext(actor.previousActiveAbilityId()))) {
+                continue;
+            }
             String effectId = invocation.effectId();
+            List<Integer> effectTargets = invocation.targeting() == null ? targets : switch (invocation.targeting()) {
+                case SELF -> List.of(actor.entityId());
+                case ALL_ENEMIES -> aliveIdsOnSide(oppositeSide(actor.side()));
+                case ALL_ALLIES -> aliveIdsOnSide(actor.side());
+            };
+            if (invocation.targeting() != null && effectTargets.isEmpty()) {
+                continue;
+            }
+            if (EngineContracts.HYBRID_LINGERING_EFFECT_ID.equals(effectId)) {
+                for (int targetId : effectTargets) {
+                    applyHybridLingeringEffectInternal(targetId, invocation.hybridLingering());
+                }
+                continue;
+            }
             AbilityEffectDefinition def = registries.ability().find(effectId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown registered ability effect ID: " + effectId));
             if (def instanceof CombatImmediateEffect immediate) {
-                immediate.execute(new EffectContextImpl(actor.entityId(), targets, invocation.params()));
+                immediate.execute(new EffectContextImpl(actor.entityId(), effectTargets, targets, invocation.params()));
             } else if (def instanceof CombatLingeringEffect) {
                 Object stacksParam = invocation.params().get("stacks");
                 int stacks = stacksParam instanceof Number n ? n.intValue() : 1;
-                for (int targetId : targets) {
+                for (int targetId : effectTargets) {
                     applyLingeringEffectInternal(targetId, effectId, stacks);
                 }
             } else {
@@ -1411,6 +1435,14 @@ public final class CombatSession {
         AbilityExecution execution = abilityExecutionStack.peek();
         if (execution != null && execution.actorEntityId == sourceEntityId && triggerContextStack.isEmpty()) {
             execution.performedAttack = true;
+            CombatParticipant attacker = participant(sourceEntityId);
+            if (attacker != null && attacker.isAlive()) {
+                for (ActiveLingeringEffect effect : attacker.lingeringEffectsInternal()) {
+                    if (!effect.isExpired()) {
+                        execution.attackEffectStacks.put(effect.instanceId(), effect.stacks());
+                    }
+                }
+            }
         }
         CombatParticipant target = participant(targetEntityId);
         if (target == null || !target.isAlive() || isEnded()) {
@@ -1418,11 +1450,22 @@ public final class CombatSession {
         }
         MutableModifierZones zones = new MutableModifierZones();
         CombatParticipant source = participant(sourceEntityId);
+        Map<ActiveLingeringEffect, Integer> consumeAfterAttack = new LinkedHashMap<>();
         if (source != null && source.isAlive()) {
             for (ActiveLingeringEffect effect : List.copyOf(source.lingeringEffectsInternal())) {
                 CombatLingeringEffect def = resolveLingeringEffect(effect.effectId());
                 if (def != null && !effect.isExpired()) {
-                    def.onBeforeOutgoingAttack(source, effect.stacks(), zones);
+                    def.onBeforeOutgoingAttack(source, effect.stacks(), zones, config);
+                    int toConsume = def.stacksConsumedAfterOutgoingAttack(effect.stacks());
+                    if (toConsume > 0) {
+                        consumeAfterAttack.put(effect, Math.min(effect.stacks(), toConsume));
+                    }
+                }
+            }
+            for (ActiveStatus status : List.copyOf(source.statusesInternal().values())) {
+                CombatStatusEffect def = resolveStatusEffect(status.statusId());
+                if (def != null) {
+                    def.onBeforeOutgoingAttack(source, status.stacks(), zones, config);
                 }
             }
         }
@@ -1430,11 +1473,11 @@ public final class CombatSession {
             CombatEvents.ON_BEFORE_ATTACK_CALC,
             new ModifierCalcPayload(sourceEntityId, targetEntityId, baseDamage, zones)
         );
-        // Apply target's incoming attack status modifiers (e.g., Vulnerable +40% finalMult).
+        // Apply target's incoming attack status modifiers (e.g., Vulnerable finalMult from variables.json).
         for (ActiveStatus status : List.copyOf(target.statusesInternal().values())) {
             CombatStatusEffect def = resolveStatusEffect(status.statusId());
             if (def != null) {
-                def.onBeforeIncomingAttack(target, status.stacks(), zones);
+                def.onBeforeIncomingAttack(target, status.stacks(), zones, config);
             }
         }
         int incoming = (int) resolveModifierZones(
@@ -1443,6 +1486,21 @@ public final class CombatSession {
             "attack(" + sourceEntityId + "->" + targetEntityId + ")"
         );
         applyBlockableDamage(sourceEntityId, target, DamageKind.ATTACK, incoming);
+        if (source != null && !consumeAfterAttack.isEmpty()) {
+            for (Map.Entry<ActiveLingeringEffect, Integer> entry : consumeAfterAttack.entrySet()) {
+                ActiveLingeringEffect effect = entry.getKey();
+                int toConsume = entry.getValue();
+                if (!effect.isExpired() && toConsume > 0) {
+                    effect.addStacks(-Math.min(effect.stacks(), toConsume));
+                    emit(new CombatPresentationEvent.LingeringEffectStacksChanged(
+                        source.entityId(), effect.instanceId(), effect.effectId(), effect.stacks()
+                    ));
+                    if (effect.isExpired()) {
+                        expireLingeringEffect(source, effect);
+                    }
+                }
+            }
+        }
     }
 
     private void grantDefendBlockInternal(int sourceEntityId, int targetEntityId, double baseBlock) {
@@ -1563,6 +1621,10 @@ public final class CombatSession {
             if (healed > 0) {
                 emit(new CombatPresentationEvent.Healed(targetEntityId, healed, target.currentHp()));
             }
+            dispatchEvent(
+                CombatEvents.ON_HEALED,
+                new HealPayload(sourceEntityId, targetEntityId, deltaHp, healed)
+            );
         } else {
             int loss = -deltaHp;
             // Direct HP loss bypasses Block.
@@ -1602,10 +1664,9 @@ public final class CombatSession {
         }
         target.setAlive(false);
         emit(new CombatPresentationEvent.ParticipantDefeated(target.entityId(), killerEntityId));
-        dispatchEvent(
-            CombatEvents.ON_PARTICIPANT_DEFEATED,
-            new ParticipantDefeatedPayload(target.entityId(), killerEntityId)
-        );
+        ParticipantDefeatedPayload defeatedPayload = new ParticipantDefeatedPayload(target.entityId(), killerEntityId);
+        dispatchEvent(CombatEvents.ON_PARTICIPANT_DEFEATED, defeatedPayload);
+        dispatchEvent(CombatEvents.ON_ANY_PARTICIPANT_DEFEATED, defeatedPayload);
         currentThreshold = scheduler.calculateThreshold(allParticipantsList());
         checkCombatOutcome();
     }
@@ -1792,11 +1853,313 @@ public final class CombatSession {
     private void expireLingeringEffect(CombatParticipant owner, ActiveLingeringEffect effect) {
         boolean removed = owner.lingeringEffectsInternal().remove(effect);
         dispatcher.unregister(effect.triggerEvent(), effect.instanceId());
+        HybridLingeringDefinition hybrid = effect.hybridDefinition();
+        if (hybrid != null && hybrid.stackLoss().kind() == HybridStackLossKind.ON_EVENT) {
+            dispatcher.unregister(hybrid.stackLoss().event(), effect.instanceId() + ":loss");
+        }
         if (removed) {
             emit(new CombatPresentationEvent.LingeringEffectExpired(
                 owner.entityId(), effect.instanceId(), effect.effectId()
             ));
         }
+    }
+
+    private void applyHybridLingeringEffectInternal(int ownerEntityId, HybridLingeringDefinition hybrid) {
+        CombatParticipant owner = participant(ownerEntityId);
+        if (owner == null || !owner.isAlive() || isEnded() || hybrid == null) {
+            return;
+        }
+        for (ActiveLingeringEffect existing : owner.lingeringEffectsInternal()) {
+            if (existing.hybridDefinition() != null
+                && existing.hybridDefinition().mergeKey().equals(hybrid.mergeKey())) {
+                existing.addStacks(hybrid.stacks());
+                emit(new CombatPresentationEvent.LingeringEffectApplied(
+                    ownerEntityId, existing.instanceId(), existing.effectId(), existing.stacks()
+                ));
+                return;
+            }
+        }
+        String instanceId = "lingering-" + (nextLingeringInstanceSeq++);
+        ActiveLingeringEffect active = new ActiveLingeringEffect(
+            instanceId,
+            EngineContracts.HYBRID_LINGERING_EFFECT_ID,
+            hybrid.triggerEvent(),
+            ownerEntityId,
+            hybrid.stacks(),
+            null,
+            null,
+            false,
+            hybrid
+        );
+        owner.lingeringEffectsInternal().add(active);
+        registerHybridLingeringHandler(owner, active, hybrid);
+        emit(new CombatPresentationEvent.LingeringEffectApplied(
+            ownerEntityId, instanceId, active.effectId(), active.stacks()
+        ));
+    }
+
+    private void registerHybridLingeringHandler(
+        CombatParticipant owner,
+        ActiveLingeringEffect active,
+        HybridLingeringDefinition hybrid
+    ) {
+        LingeringEffectHandler handler = new LingeringEffectHandler(
+            active.instanceId(),
+            payload -> !isEnded()
+                && owner.isAlive()
+                && !active.isExpired()
+                && hybridMatchesOwner(hybrid.triggerEvent(), owner.entityId(), payload),
+            triggerContext -> {
+                triggerContextStack.push(triggerContext);
+                try {
+                    emit(new CombatPresentationEvent.LingeringEffectTriggered(
+                        owner.entityId(),
+                        active.instanceId(),
+                        active.effectId(),
+                        active.triggerEvent(),
+                        triggerContext.depth()
+                    ));
+                    int stacksBeforeLoss = active.stacks();
+                    executeHybridChildEffects(owner, hybrid, stacksBeforeLoss, triggerContext.payload());
+                } finally {
+                    triggerContextStack.pop();
+                }
+            },
+            () -> {
+                if (hybrid.stackLoss().kind() == HybridStackLossKind.ON_TRIGGER) {
+                    applyHybridStackLoss(owner, active, hybrid.stackLoss());
+                }
+            }
+        );
+        dispatcher.register(active.triggerEvent(), handler);
+
+        if (hybrid.stackLoss().kind() == HybridStackLossKind.ON_EVENT) {
+            String lossEvent = hybrid.stackLoss().event();
+            LingeringEffectHandler lossHandler = new LingeringEffectHandler(
+                active.instanceId() + ":loss",
+                payload -> !isEnded()
+                    && owner.isAlive()
+                    && !active.isExpired()
+                    && hybridMatchesOwner(lossEvent, owner.entityId(), payload),
+                triggerContext -> applyHybridStackLoss(owner, active, hybrid.stackLoss()),
+                () -> {}
+            );
+            dispatcher.register(lossEvent, lossHandler);
+        }
+    }
+
+    private void applyTurnHybridStackLoss(CombatParticipant actor, HybridStackLossKind kind) {
+        if (actor == null || !actor.isAlive() || isEnded()) {
+            return;
+        }
+        for (ActiveLingeringEffect effect : List.copyOf(actor.lingeringEffectsInternal())) {
+            HybridLingeringDefinition hybrid = effect.hybridDefinition();
+            if (hybrid != null && hybrid.stackLoss().kind() == kind && !effect.isExpired()) {
+                applyHybridStackLoss(actor, effect, hybrid.stackLoss());
+            }
+        }
+    }
+
+    private void applyHybridStackLoss(
+        CombatParticipant owner,
+        ActiveLingeringEffect active,
+        HybridStackLossRule rule
+    ) {
+        if (active.isExpired() || rule.kind() == HybridStackLossKind.NONE) {
+            return;
+        }
+        int delta = rule.removeAll() ? active.stacks() : Math.min(active.stacks(), rule.amount());
+        if (delta <= 0) {
+            return;
+        }
+        active.addStacks(-delta);
+        emit(new CombatPresentationEvent.LingeringEffectStacksChanged(
+            owner.entityId(), active.instanceId(), active.effectId(), active.stacks()
+        ));
+        if (active.isExpired()) {
+            expireLingeringEffect(owner, active);
+        }
+    }
+
+    private void executeHybridChildEffects(
+        CombatParticipant owner,
+        HybridLingeringDefinition hybrid,
+        int triggerStacks,
+        Object payload
+    ) {
+        for (HybridChildEffect child : hybrid.effects()) {
+            if (isEnded() || !owner.isAlive()) {
+                return;
+            }
+            if (child.bonusConditions() != null
+                && !child.bonusConditions().evaluate(new ConditionEvaluationContext(owner.previousActiveAbilityId()))) {
+                continue;
+            }
+            List<Integer> childTargets = resolveHybridChildTargets(owner, child.targeting(), payload);
+            if (childTargets.isEmpty()) {
+                continue;
+            }
+            Map<String, Object> params = hybrid.scaling() == HybridScalingMode.PER_STACK
+                ? scaleChildParams(child.effectId(), child.params(), triggerStacks)
+                : child.params();
+            AbilityEffectDefinition def = registries.ability().find(child.effectId())
+                .orElseThrow(() -> new IllegalArgumentException(
+                    "Unknown registered ability effect ID: " + child.effectId()
+                ));
+            if (def instanceof CombatImmediateEffect immediate) {
+                immediate.execute(new EffectContextImpl(owner.entityId(), childTargets, childTargets, params));
+            } else if (def instanceof CombatLingeringEffect) {
+                Object stacksParam = params.get("stacks");
+                int stacks = stacksParam instanceof Number n ? n.intValue() : 1;
+                for (int targetId : childTargets) {
+                    applyLingeringEffectInternal(targetId, child.effectId(), stacks);
+                }
+            } else {
+                throw new IllegalStateException(
+                    "Registered effect '" + child.effectId()
+                        + "' does not implement CombatImmediateEffect or CombatLingeringEffect"
+                );
+            }
+        }
+    }
+
+    private static Map<String, Object> scaleChildParams(String effectId, Map<String, Object> params, int multiplier) {
+        if (multiplier == 1) {
+            return params;
+        }
+        Map<String, Object> scaled = new LinkedHashMap<>(params);
+        for (String key : List.of("amount", "stacks")) {
+            Object val = scaled.get(key);
+            if (val instanceof Integer i) {
+                scaled.put(key, (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, (long) i * multiplier)));
+            } else if (val instanceof Number n) {
+                scaled.put(key, n.doubleValue() * multiplier);
+            }
+        }
+        if (!scaled.containsKey("stacks")
+            && ("apply_lingering".equals(effectId) || "transfer_random_debuff".equals(effectId))) {
+            scaled.put("stacks", multiplier);
+        }
+        return scaled;
+    }
+
+    private boolean hybridMatchesOwner(String eventName, int ownerEntityId, Object payload) {
+        return switch (eventName) {
+            case CombatEvents.ON_COMBAT_START, CombatEvents.ON_ANY_PARTICIPANT_DEFEATED -> true;
+            case CombatEvents.ON_TURN_START, CombatEvents.ON_TURN_END ->
+                payload instanceof TurnPayload turn && turn.actorEntityId() == ownerEntityId;
+            case CombatEvents.ON_ABILITY_ACTIVATED ->
+                payload instanceof AbilityActivatedPayload act && act.actorEntityId() == ownerEntityId;
+            case CombatEvents.ON_ABILITY_RESOLVED ->
+                payload instanceof AbilityResolvedPayload res && res.actorEntityId() == ownerEntityId;
+            case CombatEvents.ON_BEFORE_ATTACK_CALC ->
+                payload instanceof ModifierCalcPayload calc && calc.sourceEntityId() == ownerEntityId;
+            case CombatEvents.ON_BEFORE_DEFEND_CALC ->
+                payload instanceof ModifierCalcPayload calc && calc.targetEntityId() == ownerEntityId;
+            case CombatEvents.ON_DAMAGE_DEALT ->
+                payload instanceof DamagePayload dmg && dmg.sourceEntityId() == ownerEntityId;
+            case CombatEvents.ON_DAMAGE_TAKEN, CombatEvents.ON_DAMAGE_TAKEN_BLOCK ->
+                payload instanceof DamagePayload dmg && dmg.targetEntityId() == ownerEntityId;
+            case CombatEvents.ON_HEALED ->
+                payload instanceof HealPayload heal && heal.targetEntityId() == ownerEntityId;
+            case CombatEvents.ON_BLOCK_GAINED ->
+                payload instanceof BlockGainedPayload block && block.targetEntityId() == ownerEntityId;
+            case CombatEvents.ON_STATUS_APPLIED ->
+                payload instanceof StatusAppliedPayload status && status.sourceEntityId() == ownerEntityId;
+            case CombatEvents.ON_QI_GAINED ->
+                payload instanceof QiGainedPayload qi && qi.participantEntityId() == ownerEntityId;
+            case CombatEvents.ON_QI_DRAWN ->
+                payload instanceof QiDrawnPayload qi && qi.participantEntityId() == ownerEntityId;
+            case CombatEvents.ON_PARTICIPANT_DEFEATED ->
+                payload instanceof ParticipantDefeatedPayload defeated && defeated.killerEntityId() == ownerEntityId;
+            default -> false;
+        };
+    }
+
+    private List<Integer> resolveHybridChildTargets(
+        CombatParticipant owner,
+        HybridChildTargeting targeting,
+        Object payload
+    ) {
+        return switch (targeting) {
+            case SELF -> List.of(owner.entityId());
+            case ALL_ENEMIES -> aliveIdsOnSide(oppositeSide(owner.side()));
+            case ALL_ALLIES -> aliveIdsOnSide(owner.side());
+            case RANDOM_ENEMY -> {
+                List<Integer> enemies = aliveIdsOnSide(oppositeSide(owner.side()));
+                if (enemies.isEmpty()) {
+                    yield List.of();
+                }
+                yield List.of(enemies.get(random.nextInt(enemies.size())));
+            }
+            case EVENT_SOURCE -> filterAlive(resolveEventSourceIds(payload));
+            case EVENT_TARGET -> filterAlive(resolveEventTargetIds(payload));
+        };
+    }
+
+    private List<Integer> filterAlive(List<Integer> ids) {
+        List<Integer> alive = new ArrayList<>();
+        for (int id : ids) {
+            CombatParticipant p = participant(id);
+            if (p != null && p.isAlive()) {
+                alive.add(id);
+            }
+        }
+        return alive;
+    }
+
+    private static List<Integer> resolveEventSourceIds(Object payload) {
+        if (payload instanceof TurnPayload turn) {
+            return List.of(turn.actorEntityId());
+        } else if (payload instanceof AbilityActivatedPayload act) {
+            return List.of(act.actorEntityId());
+        } else if (payload instanceof AbilityResolvedPayload res) {
+            return List.of(res.actorEntityId());
+        } else if (payload instanceof ModifierCalcPayload calc) {
+            return List.of(calc.sourceEntityId());
+        } else if (payload instanceof DamagePayload dmg) {
+            return List.of(dmg.sourceEntityId());
+        } else if (payload instanceof HealPayload heal) {
+            return List.of(heal.sourceEntityId());
+        } else if (payload instanceof BlockGainedPayload block) {
+            return List.of(block.targetEntityId());
+        } else if (payload instanceof StatusAppliedPayload status) {
+            return List.of(status.sourceEntityId());
+        } else if (payload instanceof QiGainedPayload qi) {
+            return List.of(qi.participantEntityId());
+        } else if (payload instanceof QiDrawnPayload qi) {
+            return List.of(qi.participantEntityId());
+        } else if (payload instanceof ParticipantDefeatedPayload defeated) {
+            return List.of(defeated.killerEntityId());
+        }
+        return List.of();
+    }
+
+    private static List<Integer> resolveEventTargetIds(Object payload) {
+        if (payload instanceof TurnPayload turn) {
+            return List.of(turn.actorEntityId());
+        } else if (payload instanceof AbilityActivatedPayload act) {
+            return act.targetEntityIds();
+        } else if (payload instanceof AbilityResolvedPayload res) {
+            return List.of(res.actorEntityId());
+        } else if (payload instanceof ModifierCalcPayload calc) {
+            return List.of(calc.targetEntityId());
+        } else if (payload instanceof DamagePayload dmg) {
+            return List.of(dmg.targetEntityId());
+        } else if (payload instanceof HealPayload heal) {
+            return List.of(heal.targetEntityId());
+        } else if (payload instanceof BlockGainedPayload block) {
+            return List.of(block.targetEntityId());
+        } else if (payload instanceof StatusAppliedPayload status) {
+            return List.of(status.targetEntityId());
+        } else if (payload instanceof QiGainedPayload qi) {
+            return List.of(qi.participantEntityId());
+        } else if (payload instanceof QiDrawnPayload qi) {
+            return List.of(qi.participantEntityId());
+        } else if (payload instanceof ParticipantDefeatedPayload defeated) {
+            return List.of(defeated.defeatedEntityId());
+        }
+        return List.of();
     }
 
     private void modifySpeedInternal(int participantEntityId, double newSpeed) {
@@ -2020,6 +2383,7 @@ public final class CombatSession {
     private static final class AbilityExecution {
         private final int actorEntityId;
         private boolean performedAttack;
+        private final Map<String, Integer> attackEffectStacks = new HashMap<>();
 
         private AbilityExecution(int actorEntityId) {
             this.actorEntityId = actorEntityId;
@@ -2039,6 +2403,11 @@ public final class CombatSession {
         @Override
         public List<CombatParticipant> aliveParticipants() {
             return CombatSession.this.aliveParticipants();
+        }
+
+        @Override
+        public GameRandom random() {
+            return CombatSession.this.random;
         }
 
         @Override
@@ -2105,11 +2474,18 @@ public final class CombatSession {
     private final class EffectContextImpl extends BaseActions implements CombatEffectContext {
         private final int sourceEntityId;
         private final List<Integer> targetEntityIds;
+        private final List<Integer> cardTargetEntityIds;
         private final Map<String, Object> params;
 
-        private EffectContextImpl(int sourceEntityId, List<Integer> targetEntityIds, Map<String, Object> params) {
+        private EffectContextImpl(
+            int sourceEntityId,
+            List<Integer> targetEntityIds,
+            List<Integer> cardTargetEntityIds,
+            Map<String, Object> params
+        ) {
             this.sourceEntityId = sourceEntityId;
             this.targetEntityIds = List.copyOf(targetEntityIds);
+            this.cardTargetEntityIds = List.copyOf(cardTargetEntityIds);
             this.params = params == null ? Map.of() : Map.copyOf(params);
         }
 
@@ -2121,6 +2497,11 @@ public final class CombatSession {
         @Override
         public List<Integer> targetEntityIds() {
             return targetEntityIds;
+        }
+
+        @Override
+        public List<Integer> cardTargetEntityIds() {
+            return cardTargetEntityIds;
         }
 
         @Override
@@ -2136,6 +2517,11 @@ public final class CombatSession {
         private TriggerViewImpl(CombatParticipant owner, ActiveLingeringEffect active) {
             this.owner = owner;
             this.active = active;
+        }
+
+        @Override
+        public String instanceId() {
+            return active.instanceId();
         }
 
         @Override
@@ -2183,6 +2569,19 @@ public final class CombatSession {
         @Override
         public int depth() {
             return depth;
+        }
+
+        @Override
+        public void consumeStacks(int stacks) {
+            if (stacks < 0) {
+                throw new IllegalArgumentException("stacks must not be negative");
+            }
+            active.addStacks(-stacks);
+            if (stacks > 0 && active.stacks() > 0) {
+                emit(new CombatPresentationEvent.LingeringEffectStacksChanged(
+                    owner.entityId(), active.instanceId(), active.effectId(), active.stacks()
+                ));
+            }
         }
 
         @Override

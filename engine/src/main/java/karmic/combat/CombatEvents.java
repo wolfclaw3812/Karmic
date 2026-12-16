@@ -25,11 +25,35 @@ public final class CombatEvents {
     public static final String ON_DAMAGE_DEALT = "ON_DAMAGE_DEALT";
     public static final String ON_DAMAGE_TAKEN = "ON_DAMAGE_TAKEN";
     public static final String ON_DAMAGE_TAKEN_BLOCK = "ON_DAMAGE_TAKEN_BLOCK";
+    public static final String ON_HEALED = "ON_HEALED";
     public static final String ON_BLOCK_GAINED = "ON_BLOCK_GAINED";
     public static final String ON_STATUS_APPLIED = "ON_STATUS_APPLIED";
     public static final String ON_QI_GAINED = "ON_QI_GAINED";
     public static final String ON_QI_DRAWN = "ON_QI_DRAWN";
     public static final String ON_PARTICIPANT_DEFEATED = "ON_PARTICIPANT_DEFEATED";
+    public static final String ON_ANY_PARTICIPANT_DEFEATED = "ON_ANY_PARTICIPANT_DEFEATED";
+
+    public static final List<String> ALL_LIFECYCLE_EVENTS = List.of(
+        ON_COMBAT_START,
+        ON_TURN_START,
+        ON_TURN_END,
+        ON_ABILITY_ACTIVATED,
+        ON_ABILITY_RESOLVED,
+        ON_BEFORE_ATTACK_CALC,
+        ON_BEFORE_DEFEND_CALC,
+        ON_DAMAGE_DEALT,
+        ON_DAMAGE_TAKEN,
+        ON_DAMAGE_TAKEN_BLOCK,
+        ON_HEALED,
+        ON_BLOCK_GAINED,
+        ON_STATUS_APPLIED,
+        ON_QI_GAINED,
+        ON_QI_DRAWN,
+        ON_PARTICIPANT_DEFEATED,
+        ON_ANY_PARTICIPANT_DEFEATED
+    );
+
+    public static final java.util.Set<String> ALL_LIFECYCLE_EVENT_SET = java.util.Set.copyOf(ALL_LIFECYCLE_EVENTS);
 
     public enum DamageKind {
         ATTACK,
@@ -90,9 +114,16 @@ public final class CombatEvents {
         }
     }
 
-    public record AbilityResolvedPayload(int actorEntityId, Ability ability, boolean performedAttack) {
+    public record AbilityResolvedPayload(
+        int actorEntityId, Ability ability, boolean performedAttack, Map<String, Integer> attackEffectStacks
+    ) {
         public AbilityResolvedPayload {
             Objects.requireNonNull(ability, "ability must not be null");
+            attackEffectStacks = Map.copyOf(attackEffectStacks);
+        }
+
+        public AbilityResolvedPayload(int actorEntityId, Ability ability, boolean performedAttack) {
+            this(actorEntityId, ability, performedAttack, Map.of());
         }
     }
 
@@ -117,6 +148,13 @@ public final class CombatEvents {
             Objects.requireNonNull(kind, "kind must not be null");
         }
     }
+
+    public record HealPayload(
+        int sourceEntityId,
+        int targetEntityId,
+        int attemptedAmount,
+        int actualHealed
+    ) {}
 
     public record BlockGainedPayload(int targetEntityId, int amount) {}
 

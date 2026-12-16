@@ -47,6 +47,7 @@
   .checks { display:flex; flex-wrap:wrap; gap:8px 14px; }
   .checks label { font-size:12px; display:inline-flex; align-items:center; gap:5px; }
   .effect textarea { width:100%; min-height:58px; resize:vertical; font-family:Consolas,"Cascadia Code",monospace; line-height:1.4; }
+  #abilityDescriptionOverride { width:100%; min-height:64px; resize:vertical; }
   .effect fieldset { border:0; padding:0; margin:0; min-width:0; }
   .effect-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
   .hidden { display:none; }
@@ -56,9 +57,11 @@
 </head>
 <body>
 <header>
-  <div class="row"><h1>Karmic Ability Editor</h1><span id="fileStatus" class="status-pill warn">Loading project abilities...</span></div>
+  <div class="row"><h1>Karmic Ability Editor</h1><span id="fileStatus" class="status-pill warn">Loading project abilities...</span><span id="lingeringStatus" class="status-pill" aria-live="polite"></span><span id="statusEffectStatus" class="status-pill" aria-live="polite"></span></div>
   <div class="toolbar">
     <button id="btnOpen">Open abilities.json</button>
+    <button id="btnReload">Reload abilities.json</button>
+    <button id="btnReloadLingering">Reload lingering effects</button>
     <button id="btnSave" class="primary">Save abilities.json</button>
     <button id="btnDownload">Download JSON</button>
     <button id="btnCopy">Copy JSON</button>
@@ -85,11 +88,40 @@
   </section>
 </div>
 <script src="locale-editor.js"></script>
+<script src="lingering-effects.js"></script>
+<script src="status-effects.js"></script>
 <script>
 "use strict";
 const ELEMENTS = ["metal", "wood", "water", "fire", "earth"];
 const TARGETS = ["SELF", "TARGET_ENEMY", "TARGET_ALLY", "ALL_ENEMIES", "ALL_ALLIES"];
-const PREVIOUS_CONDITION_TYPES = ["ID_EQUALS", "ID_CONTAINS"];
+const EFFECT_TARGETS = ["SELF", "ALL_ENEMIES", "ALL_ALLIES"];
+const HYBRID_CHILD_TARGETS = ["SELF", "ALL_ENEMIES", "ALL_ALLIES", "RANDOM_ENEMY", "EVENT_SOURCE", "EVENT_TARGET"];
+const LIFECYCLE_EVENTS = [
+  "ON_COMBAT_START", "ON_TURN_START", "ON_TURN_END",
+  "ON_ABILITY_ACTIVATED", "ON_ABILITY_RESOLVED",
+  "ON_BEFORE_ATTACK_CALC", "ON_BEFORE_DEFEND_CALC",
+  "ON_DAMAGE_DEALT", "ON_DAMAGE_TAKEN", "ON_DAMAGE_TAKEN_BLOCK",
+  "ON_HEALED", "ON_BLOCK_GAINED", "ON_STATUS_APPLIED",
+  "ON_QI_GAINED", "ON_QI_DRAWN",
+  "ON_PARTICIPANT_DEFEATED", "ON_ANY_PARTICIPANT_DEFEATED"
+];
+const HYBRID_SCALING_MODES = ["FIXED", "PER_STACK"];
+const HYBRID_STACK_LOSS_KINDS = ["NONE", "ON_TRIGGER", "TURN_START", "TURN_END", "ON_EVENT"];
+const CONDITION_COMBINATORS = ["OR", "AND"];
+function normalizeCatalog(value) {
+  return Array.isArray(value) &&
+    value.every(id => typeof id === "string" && id.trim() && id === id.trim()) &&
+    new Set(value).size === value.length
+    ? value : null;
+}
+let LINGERING_EFFECTS = normalizeCatalog(window.KarmicLingeringEffects);
+let STATUS_EFFECTS = normalizeCatalog(window.KarmicStatusEffects);
+const BONUS_CONDITION_SCHEMAS = {
+  ID_EQUALS: { label: "Previous ID equals", fields: [["value", "ability-id", "Previous ability ID"]] },
+  ID_CONTAINS: { label: "Previous ID contains", fields: [["value", "ability-id", "Substring"]] },
+  ID_NOT_EQUALS: { label: "Previous ID does NOT equal", fields: [["value", "ability-id", "Previous ability ID"]] },
+  ID_NOT_CONTAINS: { label: "Previous ID does NOT contain", fields: [["value", "ability-id", "Substring"]] }
+};
 const PRESETS = {
   attack: { id:"attack", amount:3 },
   defend: { id:"defend", amount:3 },
@@ -97,23 +129,34 @@ const PRESETS = {
   direct_hp: { id:"direct_hp", amount:-1 },
   apply_status: { id:"apply_status", statusId:"poison", stacks:1 },
   remove_status: { id:"remove_status", statusId:"poison" },
+  transfer_random_debuff: { id:"transfer_random_debuff", stacks:1 },
   gain_qi: { id:"gain_qi", element:"fire", amount:1 },
   draw_qi: { id:"draw_qi", amount:1 },
-  apply_lingering: { id:"apply_lingering", lingeringId:"", stacks:1 }
+  apply_lingering: { id:"apply_lingering", lingeringId:"", stacks:1 },
+  hybrid_lingering: {
+    id:"hybrid_lingering",
+    trigger:"ON_TURN_START",
+    stacks:1,
+    scaling:"FIXED",
+    stackLoss:{ kind:"NONE" },
+    effects:[{ id:"attack", amount:3, targeting:"RANDOM_ENEMY" }]
+  }
 };
 const EFFECT_FIELDS = {
   attack: [["amount", "number"]], defend: [["amount", "number"]],
   effect_damage: [["amount", "number"]], direct_hp: [["amount", "number"]],
-  apply_status: [["statusId", "text"], ["stacks", "number"]],
-  remove_status: [["statusId", "text"], ["stacks", "optional-number"]],
+  apply_status: [["statusId", "status"], ["stacks", "number"]],
+  remove_status: [["statusId", "status"], ["stacks", "optional-number"]],
+  transfer_random_debuff: [["stacks", "optional-number"]],
   gain_qi: [["element", "element"], ["amount", "number"]],
   draw_qi: [["amount", "number"]],
-  apply_lingering: [["lingeringId", "text"], ["stacks", "optional-number"]]
+  apply_lingering: [["lingeringId", "lingering"], ["stacks", "optional-number"]]
 };
 
 let docRoot = { abilities: [] };
 let selectedIndex = 0;
 let fileHandle = null;
+let abilitySource = null;
 let dirty = false;
 let documentRevision = 0;
 let effectDrafts = new WeakMap();
@@ -147,7 +190,85 @@ function uniqueId(base) {
   return id;
 }
 
-function validateEffect(value, location, errors) {
+function validateBonusConditions(group, location, errors) {
+  if (group === undefined || group === null) return;
+  if (!isObject(group)) {
+    errors.push(`${location}.bonusConditions: must be an object`);
+    return;
+  }
+  if (group.combinator !== undefined && group.combinator !== null && !CONDITION_COMBINATORS.includes(group.combinator)) {
+    errors.push(`${location}.bonusConditions.combinator: choose OR or AND`);
+  }
+  if (!Array.isArray(group.conditions)) {
+    errors.push(`${location}.bonusConditions.conditions: must be an array`);
+    return;
+  }
+  group.conditions.forEach((condition, i) => {
+    const where = `${location}.bonusConditions.conditions[${i}]`;
+    if (!isObject(condition) || typeof condition.type !== "string" || !Object.prototype.hasOwnProperty.call(BONUS_CONDITION_SCHEMAS, condition.type)) {
+      errors.push(`${where}: valid condition type is required`);
+      return;
+    }
+    const schema = BONUS_CONDITION_SCHEMAS[condition.type];
+    for (const [key, kind] of schema.fields) {
+      const val = condition[key];
+      if ((kind === "ability-id" || kind === "text") && (typeof val !== "string" || !val.trim())) {
+        errors.push(`${where}.${key}: non-empty string is required`);
+      } else if (kind === "number" && (typeof val !== "number" || !Number.isFinite(val))) {
+        errors.push(`${where}.${key}: finite number is required`);
+      }
+    }
+  });
+}
+
+function validateHybridLingering(value, location, errors) {
+  if (typeof value.trigger !== "string" || !LIFECYCLE_EVENTS.includes(value.trigger)) {
+    errors.push(`${location}.trigger: valid lifecycle event is required`);
+  }
+  if (value.stacks !== undefined && value.stacks !== null && (!Number.isInteger(value.stacks) || value.stacks < 1)) {
+    errors.push(`${location}.stacks: must be an integer >= 1`);
+  }
+  if (value.scaling !== undefined && value.scaling !== null && !HYBRID_SCALING_MODES.includes(value.scaling)) {
+    errors.push(`${location}.scaling: choose FIXED or PER_STACK`);
+  }
+  if (value.stackLoss !== undefined && value.stackLoss !== null) {
+    const loss = value.stackLoss;
+    if (!isObject(loss) || !HYBRID_STACK_LOSS_KINDS.includes(loss.kind)) {
+      errors.push(`${location}.stackLoss.kind: valid stack-loss kind is required`);
+    } else if (loss.kind === "NONE") {
+      if ((loss.amount !== undefined && loss.amount !== null) || loss.removeAll || (loss.event !== undefined && loss.event !== null)) {
+        errors.push(`${location}.stackLoss: NONE must not specify amount, removeAll, or event`);
+      }
+    } else {
+      if (loss.removeAll !== undefined && loss.removeAll !== null && typeof loss.removeAll !== "boolean") {
+        errors.push(`${location}.stackLoss.removeAll: must be boolean`);
+      }
+      if (loss.removeAll) {
+        if (loss.amount !== undefined && loss.amount !== null) errors.push(`${location}.stackLoss: cannot set both removeAll and amount`);
+      } else if (loss.amount !== undefined && loss.amount !== null && (!Number.isInteger(loss.amount) || loss.amount < 1)) {
+        errors.push(`${location}.stackLoss.amount: must be an integer >= 1`);
+      }
+      if (loss.kind === "ON_EVENT") {
+        if (typeof loss.event !== "string" || !LIFECYCLE_EVENTS.includes(loss.event)) {
+          errors.push(`${location}.stackLoss.event: valid lifecycle event is required`);
+        }
+      } else if (loss.event !== undefined && loss.event !== null) {
+        errors.push(`${location}.stackLoss.event: only ON_EVENT may specify an event`);
+      }
+    }
+  }
+  if (!Array.isArray(value.effects) || !value.effects.length) {
+    errors.push(`${location}.effects: at least one child effect is required`);
+    return;
+  }
+  value.effects.forEach((child, i) => {
+    validateEffect(child, `${location}.effects[${i}]`, errors, { isHybridChild: true, allowBonusConditions: true });
+  });
+}
+
+function validateEffect(value, location, errors, opts = {}) {
+  const isHybridChild = !!opts.isHybridChild;
+  const allowBonusConditions = opts.allowBonusConditions !== false;
   if (typeof value === "string") {
     if (!value.trim()) errors.push(`${location}: effect ID is required`);
     value = { id:value };
@@ -156,7 +277,30 @@ function validateEffect(value, location, errors) {
     errors.push(`${location}: use an effect ID string or an object with a non-empty id`);
     return;
   }
+  if (isHybridChild && value.id === "hybrid_lingering") {
+    errors.push(`${location}: hybrid_lingering cannot be nested inside child effects`);
+    return;
+  }
+  if (Object.prototype.hasOwnProperty.call(value, "targeting")) {
+    const allowedTargets = isHybridChild ? HYBRID_CHILD_TARGETS : EFFECT_TARGETS;
+    if (!allowedTargets.includes(value.targeting)) {
+      errors.push(`${location}.targeting: choose ${allowedTargets.join(", ")}`);
+    }
+  }
+  if (value.bonusConditions !== undefined && value.bonusConditions !== null) {
+    const hasConds = isObject(value.bonusConditions) && Array.isArray(value.bonusConditions.conditions) && value.bonusConditions.conditions.length > 0;
+    if (!allowBonusConditions && hasConds) {
+      errors.push(`${location}.bonusConditions: passive abilities cannot have top-level bonus conditions`);
+    } else {
+      validateBonusConditions(value.bonusConditions, location, errors);
+    }
+  }
+  if (value.id === "hybrid_lingering") {
+    validateHybridLingering(value, location, errors);
+    return;
+  }
   for (const [key, param] of Object.entries(value)) {
+    if (key === "targeting" || key === "bonusConditions") continue;
     if (key !== "id" && param !== null && !["string", "number", "boolean"].includes(typeof param)) {
       errors.push(`${location}.${key}: parameters must be strings, numbers, booleans, or null`);
     } else if (typeof param === "number" && !Number.isFinite(param)) {
@@ -168,7 +312,7 @@ function validateEffect(value, location, errors) {
       const param = value[key];
       if (kind === "optional-number" && (param === undefined || param === null)) continue;
       if ((kind === "number" || kind === "optional-number") && (typeof param !== "number" || !Number.isFinite(param))) errors.push(`${location}.${key}: numeric parameter is required`);
-      if (kind === "text" && (typeof param !== "string" || !param.trim())) errors.push(`${location}.${key}: non-empty string is required`);
+      if ((kind === "text" || kind === "lingering" || kind === "status") && (typeof param !== "string" || !param.trim())) errors.push(`${location}.${key}: non-empty string is required`);
       if (kind === "element" && (typeof param !== "string" || !ELEMENTS.includes(param.trim().toLowerCase()))) errors.push(`${location}.${key}: valid element is required`);
     }
   }
@@ -184,6 +328,8 @@ function validate() {
     if (typeof ability.name !== "string" || !ability.name.trim()) errors.push(`${loc}: name is required`);
     if (!["ACTIVE", "PASSIVE"].includes(ability.type)) errors.push(`${loc}: type must be ACTIVE or PASSIVE`);
     if (ability.icon !== undefined && ability.icon !== null && (typeof ability.icon !== "string" || !ability.icon.trim())) errors.push(`${loc}: icon must be a non-empty string`);
+    if (ability.realm !== undefined && ability.realm !== null && (!Number.isInteger(ability.realm) || ability.realm < -2147483648 || ability.realm > 2147483647)) errors.push(`${loc}: realm must be an integer`);
+    if (ability.descriptionOverride !== undefined && ability.descriptionOverride !== null && (typeof ability.descriptionOverride !== "string" || !ability.descriptionOverride.trim())) errors.push(`${loc}: descriptionOverride must be a non-empty string`);
     if (ability.type === "PASSIVE" && ability.cost.length) errors.push(`${loc}: passive abilities must have an empty cost`);
     ability.cost.forEach((term, i) => {
       const where = `${loc}.cost[${i}]`;
@@ -194,28 +340,15 @@ function validate() {
           (!Array.isArray(term.excludeElements) || term.excludeElements.some(e => !ELEMENTS.includes(String(e).toLowerCase())))) errors.push(`${where}: invalid excluded elements`);
     });
     if (ability.targetingRules != null && (!Array.isArray(ability.targetingRules) || ability.targetingRules.some(rule => !TARGETS.includes(rule)))) errors.push(`${loc}: invalid targeting rules`);
-    function checkEffects(list, where) {
-      if (!list.length) errors.push(`${where}: at least one effect is required`);
-      const drafts = draftsFor(list);
-      list.forEach((effect, i) => {
-        if (drafts[i].invalid) errors.push(`${where}[${i}]: invalid JSON`);
-        else validateEffect(effect, `${where}[${i}]`, errors);
-      });
-    }
-    checkEffects(ability.effects, `${loc}.effects`);
     if (ability.bonusEffects !== undefined) {
-      if (ability.type !== "ACTIVE") errors.push(`${loc}: bonus effects require an active ability`);
-      const bonus = ability.bonusEffects;
-      if (bonus.previousAbilityId !== undefined && (typeof bonus.previousAbilityId !== "string" || !bonus.previousAbilityId.trim())) errors.push(`${loc}: previous ability ID must not be empty`);
-      if (bonus.conditions !== undefined) {
-        if (!Array.isArray(bonus.conditions) || !bonus.conditions.length) errors.push(`${loc}: conditions must be a non-empty array`);
-        else bonus.conditions.forEach((condition, i) => {
-          if (!isObject(condition) || !PREVIOUS_CONDITION_TYPES.includes(condition.type) || typeof condition.value !== "string" || !condition.value.trim()) errors.push(`${loc}.bonusEffects.conditions[${i}]: valid type and non-empty value are required`);
-        });
-      }
-      if (bonus.previousAbilityId === undefined && (!Array.isArray(bonus.conditions) || !bonus.conditions.length)) errors.push(`${loc}: at least one previous ability condition is required`);
-      checkEffects(ability.bonusEffects.effects, `${loc}.bonusEffects.effects`);
+      errors.push(`${loc}: top-level bonusEffects is no longer supported; use per-effect bonusConditions`);
     }
+    if (!ability.effects.length) errors.push(`${loc}.effects: at least one effect is required`);
+    const drafts = draftsFor(ability.effects);
+    ability.effects.forEach((effect, i) => {
+      if (drafts[i].invalid) errors.push(`${loc}.effects[${i}]: invalid JSON`);
+      else validateEffect(effect, `${loc}.effects[${i}]`, errors, { allowBonusConditions: ability.type !== "PASSIVE" });
+    });
   });
   return errors;
 }
@@ -286,67 +419,215 @@ function renderCost(ability, main) {
   main.appendChild(card);
 }
 
-function renderEffects(list, title, main) {
+function renderBonusConditionsEditor(effect, container, onSync) {
+  const section = document.createElement("div");
+  section.className = "term bonus-conditions-box";
+  const group = isObject(effect) && isObject(effect.bonusConditions) ? effect.bonusConditions : null;
+  const conds = group && Array.isArray(group.conditions) ? group.conditions : [];
+  const combinator = group && CONDITION_COMBINATORS.includes(group.combinator) ? group.combinator : "OR";
+  section.innerHTML = `<div class="effect-head"><span class="muted">Bonus Conditions (${conds.length ? combinator : "Always activates"})</span><div class="row">
+    ${conds.length ? `<select class="bonus-combinator" aria-label="Condition combinator">${options(CONDITION_COMBINATORS, combinator)}</select>` : ""}
+    <button class="small add-bonus-condition">+ Add Condition</button></div></div>
+    <div class="bonus-condition-rows"></div>`;
+  const rows = section.querySelector(".bonus-condition-rows");
+  if (conds.length) {
+    const combSelect = section.querySelector(".bonus-combinator");
+    combSelect.onchange = e => {
+      effect.bonusConditions.combinator = e.target.value;
+      onSync();
+    };
+  }
+  conds.forEach((condition, cIndex) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const schema = BONUS_CONDITION_SCHEMAS[condition.type] || { fields: [["value", "ability-id", "Value"]] };
+    const typeOpts = Object.keys(BONUS_CONDITION_SCHEMAS).map(key =>
+      `<option value="${escapeHtml(key)}"${key === condition.type ? " selected" : ""}>${escapeHtml(BONUS_CONDITION_SCHEMAS[key].label)}</option>`
+    ).join("");
+    row.innerHTML = `<div class="field"><label>Condition</label><select class="cond-type" aria-label="Bonus condition ${cIndex + 1} type">${typeOpts}</select></div>
+      ${schema.fields.map(([key, kind, labelText]) => `<div class="field"><label>${escapeHtml(labelText)}</label><input class="cond-field" data-cond-key="${escapeHtml(key)}" data-cond-kind="${escapeHtml(kind)}" aria-label="Bonus condition ${cIndex + 1} ${escapeHtml(key)}" ${kind === "ability-id" ? 'list="abilityIds"' : ""} ${kind === "number" ? 'type="number" step="any"' : ""} value="${escapeHtml(condition[key] ?? "")}"></div>`).join("")}
+      <button class="small danger remove-cond" aria-label="Remove bonus condition ${cIndex + 1}">Remove</button>`;
+    row.querySelector(".cond-type").onchange = e => {
+      condition.type = e.target.value;
+      onSync(true);
+    };
+    const fieldInputs = row.querySelectorAll ? Array.from(row.querySelectorAll(".cond-field")) : [];
+    fieldInputs.forEach(input => input.oninput = e => {
+      const k = input.dataset.condKey;
+      const kind = input.dataset.condKind;
+      condition[k] = kind === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value;
+      onSync();
+    });
+    row.querySelector(".remove-cond").onclick = () => {
+      conds.splice(cIndex, 1);
+      if (!conds.length) delete effect.bonusConditions;
+      onSync(true);
+    };
+    rows.appendChild(row);
+  });
+  section.querySelector(".add-bonus-condition").onclick = () => {
+    if (!isObject(effect.bonusConditions)) effect.bonusConditions = { combinator: "OR", conditions: [] };
+    if (!Array.isArray(effect.bonusConditions.conditions)) effect.bonusConditions.conditions = [];
+    effect.bonusConditions.conditions.push({ type: "ID_EQUALS", value: "" });
+    onSync(true);
+  };
+  container.appendChild(section);
+}
+
+function renderHybridLingeringEditor(effect, container, onSync) {
+  if (!isObject(effect.stackLoss)) effect.stackLoss = { kind: "NONE" };
+  if (!Array.isArray(effect.effects)) effect.effects = [];
+  const loss = effect.stackLoss;
+  const wrap = document.createElement("div");
+  wrap.className = "term hybrid-editor";
+  wrap.innerHTML = `<div class="muted"><strong>Hybrid Lingering Configuration</strong></div>
+    <div class="grid-2">
+      <div class="field"><label>Trigger event</label><select class="hybrid-trigger" aria-label="Hybrid trigger">${options(LIFECYCLE_EVENTS, effect.trigger || "ON_TURN_START")}</select></div>
+      <div class="field"><label>Initial stacks</label><input class="hybrid-stacks" aria-label="Hybrid stacks" type="number" min="1" step="1" value="${escapeHtml(effect.stacks ?? 1)}"></div>
+      <div class="field"><label>Scaling mode</label><select class="hybrid-scaling" aria-label="Hybrid scaling">${options(HYBRID_SCALING_MODES, effect.scaling || "FIXED")}</select></div>
+      <div class="field"><label>Stack-loss rule</label><select class="hybrid-loss-kind" aria-label="Hybrid stack loss kind">${options(HYBRID_STACK_LOSS_KINDS, loss.kind || "NONE")}</select></div>
+      ${loss.kind !== "NONE" ? `<div class="field"><label>Lose all stacks</label><label class="row"><input class="hybrid-loss-all" type="checkbox" ${loss.removeAll ? "checked" : ""}> Remove all</label></div>` : ""}
+      ${loss.kind !== "NONE" && !loss.removeAll ? `<div class="field"><label>Stacks lost</label><input class="hybrid-loss-amount" aria-label="Hybrid stack loss amount" type="number" min="1" step="1" value="${escapeHtml(loss.amount ?? 1)}"></div>` : ""}
+      ${loss.kind === "ON_EVENT" ? `<div class="field"><label>Stack-loss event</label><select class="hybrid-loss-event" aria-label="Hybrid stack loss event">${options(LIFECYCLE_EVENTS, loss.event || "ON_TURN_END")}</select></div>` : ""}
+    </div>
+    <div class="hybrid-children"></div>`;
+  wrap.querySelector(".hybrid-trigger").onchange = e => { effect.trigger = e.target.value; onSync(); };
+  wrap.querySelector(".hybrid-stacks").oninput = e => { effect.stacks = e.target.value === "" ? null : Number(e.target.value); onSync(); };
+  wrap.querySelector(".hybrid-scaling").onchange = e => { effect.scaling = e.target.value; onSync(); };
+  wrap.querySelector(".hybrid-loss-kind").onchange = e => {
+    const k = e.target.value;
+    effect.stackLoss = k === "NONE" ? { kind: "NONE" }
+      : k === "ON_EVENT" ? { kind: "ON_EVENT", event: "ON_TURN_END", amount: 1 }
+      : { kind: k, amount: 1 };
+    onSync(true);
+  };
+  if (loss.kind !== "NONE") {
+    wrap.querySelector(".hybrid-loss-all").onchange = e => {
+      if (e.target.checked) { loss.removeAll = true; delete loss.amount; }
+      else { delete loss.removeAll; loss.amount = 1; }
+      onSync(true);
+    };
+    if (!loss.removeAll) {
+      wrap.querySelector(".hybrid-loss-amount").oninput = e => { loss.amount = e.target.value === "" ? null : Number(e.target.value); onSync(); };
+    }
+    if (loss.kind === "ON_EVENT") {
+      wrap.querySelector(".hybrid-loss-event").onchange = e => { loss.event = e.target.value; onSync(); };
+    }
+  }
+  const childHost = wrap.querySelector(".hybrid-children");
+  renderEffects(effect.effects, "Hybrid Child Effects", childHost, {
+    isHybridChild: true,
+    allowBonusConditions: true,
+    onChildChange: onSync
+  });
+  container.appendChild(wrap);
+}
+
+function renderEffects(list, title, main, opts = {}) {
+  const isHybridChild = !!opts.isHybridChild;
+  const allowBonusConditions = opts.allowBonusConditions !== false;
+  const onChildChange = opts.onChildChange || null;
+  const presetKeys = Object.keys(PRESETS).filter(id => !isHybridChild || id !== "hybrid_lingering");
   const card = document.createElement("section");
   card.className = "card";
   card.innerHTML = `<h2><span>${escapeHtml(title)}</span></h2>
-    <div class="muted">Effects resolve in order. Edit each invocation as a JSON string or object; effect IDs must be registered. Parameters may be strings, numbers, or booleans.</div>
+    <div class="muted">${isHybridChild ? "Child immediate effects resolve in order when this hybrid lingering effect triggers (default target: SELF)." : "Effects resolve in order. Each effect uses the card's targets unless overridden. Add optional bonus conditions to any effect."}</div>
     <div class="effects"></div>
-    <div class="row"><select class="preset" aria-label="Effect preset"><option value="">Custom effect</option>${Object.keys(PRESETS).map(id => `<option value="${id}">${id}</option>`).join("")}</select><button class="small add">+ Add Effect</button></div>`;
+    <div class="row"><select class="preset" aria-label="Effect preset"><option value="">Custom effect</option>${presetKeys.map(id => `<option value="${id}">${id}</option>`).join("")}${LINGERING_EFFECTS ? `<optgroup label="Lingering effects">${LINGERING_EFFECTS.map(id => `<option value="lingering:${escapeHtml(id)}">${escapeHtml(id)}</option>`).join("")}</optgroup>` : ""}</select><button class="small add">+ Add Effect</button></div>`;
   const drafts = draftsFor(list);
   list.forEach((effect, index) => {
     const box = document.createElement("div");
     box.className = "effect";
+    const isHybrid = isObject(effect) && effect.id === "hybrid_lingering";
     const fields = isObject(effect) && Object.prototype.hasOwnProperty.call(EFFECT_FIELDS, effect.id)
-      ? EFFECT_FIELDS[effect.id] : [];
+      ? EFFECT_FIELDS[effect.id]
+      : isObject(effect) && LINGERING_EFFECTS && LINGERING_EFFECTS.includes(effect.id) ? [["stacks", "optional-number"]] : [];
+    const targetValue = isObject(effect) && Object.prototype.hasOwnProperty.call(effect, "targeting")
+      ? String(effect.targeting) : "";
+    const targetLabels = isHybridChild
+      ? { "":"Default (Self)", SELF:"Self", ALL_ENEMIES:"All enemies", ALL_ALLIES:"All allies", RANDOM_ENEMY:"Random enemy", EVENT_SOURCE:"Event source", EVENT_TARGET:"Event target" }
+      : { "":"Same as card", SELF:"Self", ALL_ENEMIES:"All enemies", ALL_ALLIES:"All allies" };
+    const targetOptions = Object.keys(targetLabels);
+    if (!targetOptions.includes(targetValue)) targetOptions.unshift(targetValue);
     box.innerHTML = `<div class="effect-head"><span class="muted">Effect ${index + 1}${isObject(effect) && effect.id ? `: ${escapeHtml(effect.id)}` : ""}</span><div class="row"><button class="small up" aria-label="Move ${escapeHtml(title)} effect ${index + 1} up" ${index === 0 ? "disabled" : ""}>Up</button><button class="small down" aria-label="Move ${escapeHtml(title)} effect ${index + 1} down" ${index === list.length - 1 ? "disabled" : ""}>Down</button><button class="small danger remove" aria-label="Remove ${escapeHtml(title)} effect ${index + 1}">Remove</button></div></div>
+      <div class="field"><label>Effect target</label><select class="effect-target" aria-label="${escapeHtml(title)} effect ${index + 1} target">${targetOptions.map(value => `<option value="${escapeHtml(value)}"${value === targetValue ? " selected" : ""}>${escapeHtml(targetLabels[value] ?? value)}</option>`).join("")}</select></div>
       <fieldset class="param-fields grid-2">${fields.map(([key, kind]) => {
         const label = `${title} effect ${index + 1} ${key}`;
         const current = effect[key] ?? "";
-        const control = kind === "element"
+        const safeTitle = title.replace(/[^a-z0-9]/gi, "-");
+        const listId = `${kind}-${safeTitle}-${index}`;
+        const control = kind === "lingering" && LINGERING_EFFECTS
+          ? `<input data-param="${key}" aria-label="${escapeHtml(label)}" list="${escapeHtml(listId)}" value="${escapeHtml(current)}"><datalist id="${escapeHtml(listId)}">${LINGERING_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
+          : kind === "status" && STATUS_EFFECTS
+          ? `<input data-param="${key}" aria-label="${escapeHtml(label)}" list="${escapeHtml(listId)}" value="${escapeHtml(current)}"><datalist id="${escapeHtml(listId)}">${STATUS_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
+          : kind === "element"
           ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(ELEMENTS, String(current).toLowerCase())}</select>`
           : `<input data-param="${key}" aria-label="${escapeHtml(label)}" type="${kind.includes("number") ? "number" : "text"}" ${kind.includes("number") ? 'step="any"' : ""} value="${escapeHtml(current)}">`;
         return `<div class="field"><label>${escapeHtml(key)}${kind === "optional-number" ? " (optional)" : ""}</label>${control}</div>`;
       }).join("")}</fieldset>
+      <div class="extra-editors"></div>
       <details ${drafts[index].invalid ? "open" : ""}><summary>Invocation JSON</summary><textarea aria-label="${escapeHtml(title)} effect ${index + 1}" spellcheck="false"></textarea></details>`;
     const input = box.querySelector("textarea");
     input.value = drafts[index].text;
+    const syncEffect = (rerender = false) => {
+      drafts[index].text = JSON.stringify(list[index], null, 2);
+      drafts[index].invalid = false;
+      input.value = drafts[index].text;
+      if (onChildChange) onChildChange(rerender);
+      else { changed(); if (rerender) renderMain(); }
+    };
+    const extra = box.querySelector(".extra-editors");
+    if (!drafts[index].invalid && isObject(effect)) {
+      if (isHybrid) renderHybridLingeringEditor(effect, extra, syncEffect);
+      if (allowBonusConditions) renderBonusConditionsEditor(effect, extra, syncEffect);
+    }
     box.querySelector(".param-fields").disabled = drafts[index].invalid;
+    const targetControl = box.querySelector(".effect-target");
+    targetControl.disabled = drafts[index].invalid || (typeof effect !== "string" && !isObject(effect));
     input.oninput = () => {
       drafts[index].text = input.value;
       try { list[index] = JSON.parse(input.value); drafts[index].invalid = false; }
       catch { drafts[index].invalid = true; }
       box.querySelector(".param-fields").disabled = true;
-      changed();
+      targetControl.disabled = true;
+      if (onChildChange) onChildChange(false); else changed();
     };
-    input.onchange = () => renderMain();
+    input.onchange = () => { if (onChildChange) onChildChange(true); else renderMain(); };
+    targetControl.onchange = () => {
+      if (typeof list[index] === "string") list[index] = { id:list[index] };
+      if (targetControl.value) list[index].targeting = targetControl.value;
+      else delete list[index].targeting;
+      syncEffect(true);
+    };
     box.querySelectorAll("[data-param]").forEach(control => control.oninput = () => {
       const key = control.dataset.param;
       const kind = fields.find(field => field[0] === key)[1];
       if (kind === "optional-number" && control.value === "") delete list[index][key];
       else if (kind.includes("number")) list[index][key] = control.value === "" ? null : Number(control.value);
       else list[index][key] = control.value;
-      drafts[index].text = JSON.stringify(list[index], null, 2);
-      drafts[index].invalid = false;
-      input.value = drafts[index].text;
-      changed();
+      syncEffect(false);
     });
     function move(to) {
       [list[index], list[to]] = [list[to], list[index]];
       [drafts[index], drafts[to]] = [drafts[to], drafts[index]];
-      changed(); renderMain();
+      if (onChildChange) onChildChange(true); else { changed(); renderMain(); }
     }
     box.querySelector(".up").onclick = () => move(index - 1);
     box.querySelector(".down").onclick = () => move(index + 1);
-    box.querySelector(".remove").onclick = () => { list.splice(index, 1); drafts.splice(index, 1); changed(); renderMain(); };
+    box.querySelector(".remove").onclick = () => {
+      list.splice(index, 1); drafts.splice(index, 1);
+      if (onChildChange) onChildChange(true); else { changed(); renderMain(); }
+    };
     card.querySelector(".effects").appendChild(box);
   });
   card.querySelector(".add").onclick = () => {
     const preset = card.querySelector(".preset").value;
-    const value = preset ? clone(PRESETS[preset]) : { id:"" };
+    const value = preset.startsWith("lingering:")
+      ? { id:preset.slice("lingering:".length), stacks:1 }
+      : preset ? clone(PRESETS[preset]) : { id:"" };
     list.push(value);
     drafts.push({ text:JSON.stringify(value, null, 2), invalid:false });
-    changed(); renderMain();
+    if (onChildChange) onChildChange(true); else { changed(); renderMain(); }
   };
   main.appendChild(card);
 }
@@ -367,7 +648,13 @@ function renderMain() {
       <div class="field"><label for="abilityName">English name</label><input id="abilityName" value="${escapeHtml(ability.name ?? "")}"></div>
       <div class="field" id="localeNameField"></div>
       <div class="field"><label for="abilityType">Type</label><select id="abilityType">${options(["ACTIVE","PASSIVE"], ability.type || "")}</select></div>
+      <div class="field"><label for="abilityRealm">Realm (optional integer)</label><input id="abilityRealm" type="number" step="1" value="${escapeHtml(ability.realm ?? "")}"></div>
       <div class="field"><label for="abilityIcon">Icon key (optional)</label><input id="abilityIcon" value="${escapeHtml(ability.icon ?? "")}"></div>
+    </div>
+    <div class="field">
+      <label for="abilityDescriptionOverride">Description override (optional)</label>
+      <textarea id="abilityDescriptionOverride" rows="3" placeholder="Leave blank to use the description generated from effects">${escapeHtml(ability.descriptionOverride ?? "")}</textarea>
+      <div class="muted">When provided, replaces the auto-generated description based on this ability's effects.</div>
     </div>`;
   const localeField = core.querySelector("#localeNameField");
   localeEditor.renderItem(localeField, ability);
@@ -384,7 +671,14 @@ function renderMain() {
     changed();
   };
   core.querySelector("#abilityType").onchange = e => { ability.type = e.target.value; changed(); renderMain(); };
+  core.querySelector("#abilityRealm").oninput = e => {
+    const raw = e.target.value.trim();
+    if (raw === "") delete ability.realm;
+    else ability.realm = Number(raw);
+    changed();
+  };
   core.querySelector("#abilityIcon").oninput = e => { if (e.target.value) ability.icon = e.target.value; else delete ability.icon; changed(); };
+  core.querySelector("#abilityDescriptionOverride").oninput = e => { if (e.target.value) ability.descriptionOverride = e.target.value; else delete ability.descriptionOverride; changed(); };
   core.querySelector(".delete").onclick = () => {
     if (!confirm(`Delete "${ability.name || ability.id}"?\n${localeEditor.deletionWarning(ability)}`)) return;
     docRoot.abilities.splice(selectedIndex, 1);
@@ -402,54 +696,11 @@ function renderMain() {
     changed();
   });
   main.appendChild(targets);
-  renderEffects(ability.effects, "Effects", main);
-  const bonus = document.createElement("section");
-  bonus.className = "card";
-  bonus.innerHTML = `<h2>Previous-Ability Bonus</h2>
-    <label class="row"><input class="enabled" type="checkbox" ${ability.bonusEffects !== undefined ? "checked" : ""}> Enable bonus effects</label>
-    <div class="muted">Bonus effects run after normal effects if any condition matches the last successful active ability ID. Matching is case-sensitive, and the previous ability persists across turns.</div>
-    ${ability.bonusEffects !== undefined ? `<div class="conditions"></div><button class="small add-condition">+ Add Condition</button><datalist id="abilityIds">${docRoot.abilities.filter(a => a.type === "ACTIVE").map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join("")}</datalist>` : ""}`;
-  bonus.querySelector(".enabled").onchange = e => {
-    if (e.target.checked) ability.bonusEffects = { conditions:[{ type:"ID_EQUALS", value:"" }], effects:[] };
-    else if (confirm("Remove the bonus effects?")) delete ability.bonusEffects;
-    else { e.target.checked = true; return; }
-    changed(); renderMain();
-  };
-  if (ability.bonusEffects !== undefined) {
-    const config = ability.bonusEffects;
-    const container = bonus.querySelector(".conditions");
-    if (config.previousAbilityId !== undefined) {
-      const legacy = document.createElement("div");
-      legacy.className = "term";
-      legacy.innerHTML = `<div class="row"><div class="field"><label for="previousId">Previous ability ID (exact)</label><input id="previousId" list="abilityIds" value="${escapeHtml(config.previousAbilityId ?? "")}"></div><button class="small danger remove-legacy">Remove</button></div>`;
-      legacy.querySelector("#previousId").oninput = e => { config.previousAbilityId = e.target.value; changed(); };
-      legacy.querySelector(".remove-legacy").onclick = () => { delete config.previousAbilityId; changed(); renderMain(); };
-      container.appendChild(legacy);
-    }
-    (config.conditions || []).forEach((condition, index) => {
-      const row = document.createElement("div");
-      row.className = "term";
-      row.innerHTML = `<div class="row">
-        <div class="field"><label>Match</label><select class="condition-type" aria-label="Condition ${index + 1} type">${options(PREVIOUS_CONDITION_TYPES, condition.type || "")}</select></div>
-        <div class="field"><label>Previous ability ID or text</label><input class="condition-value" aria-label="Condition ${index + 1} value" list="abilityIds" value="${escapeHtml(condition.value ?? "")}"></div>
-        <button class="small danger remove-condition" aria-label="Remove condition ${index + 1}">Remove</button></div>`;
-      row.querySelector(".condition-type").onchange = e => { condition.type = e.target.value; changed(); };
-      row.querySelector(".condition-value").oninput = e => { condition.value = e.target.value; changed(); };
-      row.querySelector(".remove-condition").onclick = () => {
-        config.conditions.splice(index, 1);
-        if (!config.conditions.length) delete config.conditions;
-        changed(); renderMain();
-      };
-      container.appendChild(row);
-    });
-    bonus.querySelector(".add-condition").onclick = () => {
-      if (!config.conditions) config.conditions = [];
-      config.conditions.push({ type:"ID_EQUALS", value:"" });
-      changed(); renderMain();
-    };
-  }
-  main.appendChild(bonus);
-  if (ability.bonusEffects !== undefined) renderEffects(ability.bonusEffects.effects, "Bonus Effects", main);
+  const abilityIdList = document.createElement("datalist");
+  abilityIdList.id = "abilityIds";
+  abilityIdList.innerHTML = docRoot.abilities.filter(a => a.type === "ACTIVE").map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join("");
+  main.appendChild(abilityIdList);
+  renderEffects(ability.effects, "Effects", main, { allowBonusConditions: ability.type !== "PASSIVE" });
 }
 
 function renderAll() { renderSidebar(); renderMain(); refreshPreview(); }
@@ -459,24 +710,28 @@ function checkImport(parsed) {
   parsed.abilities.forEach((ability, i) => {
     if (!isObject(ability) || !Array.isArray(ability.cost) || !ability.cost.every(isObject) || !Array.isArray(ability.effects)) throw new Error(`abilities[${i}] must be an object with cost and effects arrays; cost terms must be objects.`);
     if (ability.targetingRules != null && !Array.isArray(ability.targetingRules)) throw new Error(`abilities[${i}].targetingRules must be an array.`);
-    if (ability.bonusEffects !== undefined && (!isObject(ability.bonusEffects) || !Array.isArray(ability.bonusEffects.effects))) throw new Error(`abilities[${i}].bonusEffects must be an object with an effects array.`);
-    if (ability.bonusEffects && ability.bonusEffects.conditions !== undefined &&
-        (!Array.isArray(ability.bonusEffects.conditions) || !ability.bonusEffects.conditions.every(isObject))) throw new Error(`abilities[${i}].bonusEffects.conditions must be an array of objects.`);
   });
+}
+
+function loadAbilityText(text, label, source, preserveSelection = false) {
+  const parsed = JSON.parse(text);
+  checkImport(parsed);
+  const selectedId = preserveSelection ? docRoot.abilities[selectedIndex]?.id : null;
+  documentRevision++;
+  docRoot = parsed;
+  fileHandle = source.handle || null;
+  abilitySource = source;
+  const nextIndex = selectedId == null ? -1 : docRoot.abilities.findIndex(ability => ability.id === selectedId);
+  selectedIndex = nextIndex < 0 ? 0 : nextIndex;
+  effectDrafts = new WeakMap();
+  dirty = false;
+  setStatus(`Loaded: ${label}`, "ok");
+  renderAll();
 }
 
 async function openFile(file, handle) {
   try {
-    const parsed = JSON.parse(await file.text());
-    checkImport(parsed);
-    documentRevision++;
-    docRoot = parsed;
-    fileHandle = handle;
-    selectedIndex = 0;
-    effectDrafts = new WeakMap();
-    dirty = false;
-    setStatus(`Loaded: ${file.name}`, "ok");
-    renderAll();
+    loadAbilityText(await file.text(), file.name, handle ? { handle } : { reselect: true });
   } catch (error) { alert(`Could not open abilities file: ${error.message}`); }
 }
 
@@ -492,6 +747,48 @@ function downloadJson(text) {
   link.href = url; link.download = "abilities.json"; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   setStatus(dirty ? "Downloaded abilities.json (unsaved changes)" : "Downloaded abilities.json", dirty ? "warn" : "ok");
+}
+
+function updateCatalogStatus() {
+  $("lingeringStatus").textContent = LINGERING_EFFECTS
+    ? `Lingering effects: ${LINGERING_EFFECTS.length} loaded`
+    : "Lingering catalog unavailable; restore tools\\lingering-effects.js";
+  $("lingeringStatus").className = "status-pill " + (LINGERING_EFFECTS ? "ok" : "warn");
+  $("statusEffectStatus").textContent = STATUS_EFFECTS
+    ? `Status effects: ${STATUS_EFFECTS.length} loaded`
+    : "Status catalog unavailable; restore tools\\status-effects.js";
+  $("statusEffectStatus").className = "status-pill " + (STATUS_EFFECTS ? "ok" : "warn");
+}
+
+function reloadLingeringEffects() {
+  return new Promise(resolve => {
+    const previousGlobal = window.KarmicLingeringEffects;
+    const tag = document.createElement("script");
+    const host = document.head || document.body || document.documentElement;
+    const cleanup = () => { if (tag.parentNode) tag.parentNode.removeChild(tag); };
+    tag.onload = () => {
+      cleanup();
+      const loaded = normalizeCatalog(window.KarmicLingeringEffects);
+      if (!loaded) {
+        window.KarmicLingeringEffects = previousGlobal;
+        alert("Could not reload lingering effects: tools\\lingering-effects.js did not provide a valid catalog.");
+        resolve(false);
+        return;
+      }
+      LINGERING_EFFECTS = loaded;
+      updateCatalogStatus();
+      renderMain();
+      resolve(true);
+    };
+    tag.onerror = () => {
+      cleanup();
+      window.KarmicLingeringEffects = previousGlobal;
+      alert("Could not reload lingering effects from tools\\lingering-effects.js.");
+      resolve(false);
+    };
+    tag.src = `lingering-effects.js?t=${Date.now()}`;
+    host.appendChild(tag);
+  });
 }
 
 $("btnOpen").onclick = async () => {
@@ -513,9 +810,37 @@ $("fileFallback").onchange = async e => {
   if (file) await openFile(file, null);
   e.target.value = "";
 };
+$("btnReload").onclick = async () => {
+  if (!abilitySource || abilitySource.reselect) {
+    alert("This browser cannot reopen the selected file automatically. Use Open abilities.json to select it again.");
+    return;
+  }
+  if (dirty && !confirm("Discard unsaved abilities changes and reload?")) return;
+  const source = abilitySource, revision = documentRevision;
+  try {
+    let text, label;
+    if (source.handle) {
+      const file = await source.handle.getFile();
+      text = await file.text();
+      label = file.name;
+    } else {
+      const response = await fetch(source.url, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      text = await response.text();
+      label = "project abilities.json";
+    }
+    if (revision !== documentRevision || source !== abilitySource) {
+      alert("Abilities changed while reloading; the current edits were kept.");
+      return;
+    }
+    loadAbilityText(text, label, source, true);
+  } catch (error) { alert(`Could not reload abilities file: ${error.message}`); }
+};
+$("btnReloadLingering").onclick = () => reloadLingeringEffects();
 $("btnSave").onclick = async () => {
   const text = exportText();
   if (text === null) return;
+  documentRevision++;
   if (!fileHandle || !fileHandle.createWritable) { downloadJson(text); return; }
   try {
     const writable = await fileHandle.createWritable();
@@ -541,8 +866,7 @@ $("btnNew").onclick = () => {
 $("btnDuplicate").onclick = () => {
   const ability = docRoot.abilities[selectedIndex];
   if (!ability) return;
-  const lists = [ability.effects, ...(ability.bonusEffects ? [ability.bonusEffects.effects] : [])];
-  if (lists.some(list => draftsFor(list).some(draft => draft.invalid))) { alert("Fix invalid effect JSON before duplicating this ability."); return; }
+  if (draftsFor(ability.effects).some(draft => draft.invalid)) { alert("Fix invalid effect JSON before duplicating this ability."); return; }
   const copy = clone(ability);
   copy.id = uniqueId((ability.id || "ability") + "_copy");
   copy.name = (ability.name || "Ability") + " Copy";
@@ -558,17 +882,19 @@ const localeEditor = window.KarmicLocaleEditor.create({
     && ability.id === ability.id.trim()
     && docRoot.abilities.filter(other => typeof other.id === "string" && other.id.trim() === ability.id).length === 1
 });
+updateCatalogStatus();
 renderAll();
 
 async function loadProjectAbilities() {
   const revision = documentRevision;
   try {
-    const response = await fetch("C:\Users\collin\Documents\Karmic\data\abilities.json", { cache: "no-store" });
+    const response = await fetch("../data/abilities.json", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const parsed = await response.json();
     checkImport(parsed);
     if (revision !== documentRevision) return;
     docRoot = parsed;
+    abilitySource = { url: "../data/abilities.json" };
     selectedIndex = 0;
     effectDrafts = new WeakMap();
     setStatus("Loaded project abilities (open file to save directly)", "ok");

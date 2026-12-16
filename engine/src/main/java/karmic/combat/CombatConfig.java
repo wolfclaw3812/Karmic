@@ -14,8 +14,14 @@ public record CombatConfig(
     int maxEnemiesPerCombat,
     int maxQiPerElement,
     int maxStatusStacks,
-    List<Integer> baseQiDrawnByRealm
+    List<Integer> baseQiDrawnByRealm,
+    double vulnerableAttackMultiplier,
+    double weakAttackMultiplier,
+    double ferocityAttackMultiplier
 ) {
+    public static final double DEFAULT_VULNERABLE_ATTACK_MULTIPLIER = 1.4;
+    public static final double DEFAULT_WEAK_ATTACK_MULTIPLIER = 0.75;
+    public static final double DEFAULT_FEROCITY_ATTACK_MULTIPLIER = 1.1;
     private static final int REALM_COUNT = RealmProgression.MAX_REALM - RealmProgression.MIN_REALM + 1;
     private static final List<Integer> DEFAULT_BASE_QI_DRAWN_BY_REALM = List.of(0, 0, 0, 0, 0);
 
@@ -43,7 +49,56 @@ public record CombatConfig(
                 throw new IllegalArgumentException("baseQiDrawnByRealm values must be non-negative");
             }
         }
+        if (!Double.isFinite(vulnerableAttackMultiplier) || vulnerableAttackMultiplier < 0) {
+            throw new IllegalArgumentException("vulnerableAttackMultiplier must be finite and non-negative");
+        }
+        if (!Double.isFinite(weakAttackMultiplier) || weakAttackMultiplier < 0) {
+            throw new IllegalArgumentException("weakAttackMultiplier must be finite and non-negative");
+        }
+        if (!Double.isFinite(ferocityAttackMultiplier) || ferocityAttackMultiplier < 0) {
+            throw new IllegalArgumentException("ferocityAttackMultiplier must be finite and non-negative");
+        }
         baseQiDrawnByRealm = List.copyOf(baseQiDrawnByRealm);
+    }
+
+    public CombatConfig(
+        int maxNestedTriggerDepth,
+        int maxEnemiesPerCombat,
+        int maxQiPerElement,
+        int maxStatusStacks,
+        List<Integer> baseQiDrawnByRealm,
+        double vulnerableAttackMultiplier,
+        double weakAttackMultiplier
+    ) {
+        this(
+            maxNestedTriggerDepth,
+            maxEnemiesPerCombat,
+            maxQiPerElement,
+            maxStatusStacks,
+            baseQiDrawnByRealm,
+            vulnerableAttackMultiplier,
+            weakAttackMultiplier,
+            DEFAULT_FEROCITY_ATTACK_MULTIPLIER
+        );
+    }
+
+    public CombatConfig(
+        int maxNestedTriggerDepth,
+        int maxEnemiesPerCombat,
+        int maxQiPerElement,
+        int maxStatusStacks,
+        List<Integer> baseQiDrawnByRealm
+    ) {
+        this(
+            maxNestedTriggerDepth,
+            maxEnemiesPerCombat,
+            maxQiPerElement,
+            maxStatusStacks,
+            baseQiDrawnByRealm,
+            DEFAULT_VULNERABLE_ATTACK_MULTIPLIER,
+            DEFAULT_WEAK_ATTACK_MULTIPLIER,
+            DEFAULT_FEROCITY_ATTACK_MULTIPLIER
+        );
     }
 
     public CombatConfig(
@@ -57,7 +112,10 @@ public record CombatConfig(
             maxEnemiesPerCombat,
             maxQiPerElement,
             maxStatusStacks,
-            DEFAULT_BASE_QI_DRAWN_BY_REALM
+            DEFAULT_BASE_QI_DRAWN_BY_REALM,
+            DEFAULT_VULNERABLE_ATTACK_MULTIPLIER,
+            DEFAULT_WEAK_ATTACK_MULTIPLIER,
+            DEFAULT_FEROCITY_ATTACK_MULTIPLIER
         );
     }
 
@@ -75,7 +133,10 @@ public record CombatConfig(
             variables.requireInt("max_enemies_per_combat"),
             variables.requireInt("max_qi_per_element"),
             variables.requireInt("max_status_stacks"),
-            variables.baseQiDrawnByRealm()
+            variables.baseQiDrawnByRealm(),
+            variables.findDouble("vulnerable_attack_multiplier").orElse(DEFAULT_VULNERABLE_ATTACK_MULTIPLIER),
+            variables.findDouble("weak_attack_multiplier").orElse(DEFAULT_WEAK_ATTACK_MULTIPLIER),
+            variables.findDouble("ferocity_attack_multiplier").orElse(DEFAULT_FEROCITY_ATTACK_MULTIPLIER)
         );
     }
 }

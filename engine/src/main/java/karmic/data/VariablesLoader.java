@@ -64,6 +64,11 @@ public final class VariablesLoader {
         "player_starting_max_hp",
         "player_starting_speed"
     );
+    public static final List<String> DECIMAL_KEYS = List.of(
+        "vulnerable_attack_multiplier",
+        "weak_attack_multiplier",
+        "ferocity_attack_multiplier"
+    );
     private static final Set<String> UNRESOLVED_ALLOWED = Set.of(
         "min_spirit_root",
         "base_talent_reroll_cost",
@@ -117,6 +122,7 @@ public final class VariablesLoader {
         }
 
         Map<String, Integer> values = new HashMap<>();
+        Map<String, Double> decimalValues = new HashMap<>();
         Set<String> unresolved = new HashSet<>();
         List<String> errors = new ArrayList<>();
 
@@ -136,6 +142,18 @@ public final class VariablesLoader {
             }
         }
 
+        for (String key : DECIMAL_KEYS) {
+            JsonNode value = root.get(key);
+            if (value == null) {
+                errors.add(key + " is required");
+                continue;
+            }
+            Double parsed = parseDecimal(source, key, value, errors);
+            if (parsed != null) {
+                decimalValues.put(key, parsed);
+            }
+        }
+
         Map<String, Integer> weights = parseNodeCategoryWeights(source, root.get("node_category_weights"), errors);
         for (String error : errors) {
             warningLog.record(source.toString(), null, error);
@@ -144,7 +162,25 @@ public final class VariablesLoader {
             throw new DataLoadException("Invalid critical configuration: " + source);
         }
         validateRelationships(source, values, unresolved);
-        return new VariablesConfig(values, weights, Map.of(), unresolved);
+        return new VariablesConfig(values, decimalValues, weights, Map.of(), unresolved);
+    }
+
+    private Double parseDecimal(Path source, String key, JsonNode value, List<String> errors) throws IOException {
+        if (!value.isNumber()) {
+            errors.add(key + " must be a number");
+            return null;
+        }
+        double numericValue = value.doubleValue();
+        if (!Double.isFinite(numericValue)) {
+            return NumericValues.finiteOrMaximum(
+                numericValue, Integer.MAX_VALUE, warningLog, source.toString(), key
+            );
+        }
+        if (numericValue < 0) {
+            errors.add(key + " must not be negative");
+            return null;
+        }
+        return numericValue;
     }
 
     private Integer parseInteger(Path source, String key, JsonNode value, List<String> errors) throws IOException {

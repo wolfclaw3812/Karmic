@@ -5,6 +5,7 @@ import karmic.combat.CombatEffects.CombatLingeringEffect;
 import karmic.combat.CombatEffects.CombatStatusContext;
 import karmic.combat.CombatEffects.CombatStatusEffect;
 import karmic.combat.CombatEvents.AbilityResolvedPayload;
+import karmic.combat.CombatEvents.HealPayload;
 import karmic.combat.CombatEvents.MutableModifierZones;
 import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Element;
@@ -35,10 +36,11 @@ public final class BuiltInCombatEffects {
                 removeStatusPrimitive(),
                 gainQiPrimitive(),
                 drawQiPrimitive(),
-                applyLingeringPrimitive()
+                applyLingeringPrimitive(),
+                transferRandomDebuffPrimitive()
             ),
-            List.of(nextAttackDamage()),
-            List.of(poisonStatus(), vulnerableStatus()),
+            List.of(nextAttackDamage(), nextHealDamage(), ferocity(), sharpness()),
+            List.of(poisonStatus(), vulnerableStatus(), weakStatus(), strengthStatus()),
             List.of(),
             List.of()
         );
@@ -60,20 +62,149 @@ public final class BuiltInCombatEffects {
             public boolean testCondition(CombatEffects.CombatTriggerView view, Object payload) {
                 return payload instanceof AbilityResolvedPayload resolved
                     && resolved.actorEntityId() == view.ownerEntityId()
-                    && resolved.performedAttack();
+                    && resolved.attackEffectStacks().getOrDefault(view.instanceId(), 0) > 0;
             }
 
             @Override
-            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {}
-
-            @Override
-            public Integer initialCharges() {
-                return 1;
+            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                AbilityResolvedPayload resolved = (AbilityResolvedPayload) payload;
+                context.consumeStacks(resolved.attackEffectStacks().get(context.instanceId()));
             }
 
             @Override
             public void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {
-                zones.addFinal(stacks);
+                zones.addBase(stacks);
+            }
+        };
+    }
+
+    /**
+     * Lingering effect: increases outgoing Attack damage in the bonusMult zone additively per stack
+     * ({@code 1 + (ferocity_attack_multiplier - 1) * stacks}) and consumes 1 stack after an Attack ability resolves.
+     */
+    public static CombatLingeringEffect ferocity() {
+        return new CombatLingeringEffect() {
+            @Override
+            public String id() {
+                return "ferocity";
+            }
+
+            @Override
+            public String triggerEvent() {
+                return CombatEvents.ON_ABILITY_RESOLVED;
+            }
+
+            @Override
+            public boolean testCondition(CombatEffects.CombatTriggerView view, Object payload) {
+                return payload instanceof AbilityResolvedPayload resolved
+                    && resolved.actorEntityId() == view.ownerEntityId()
+                    && resolved.attackEffectStacks().getOrDefault(view.instanceId(), 0) > 0;
+            }
+
+            @Override
+            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                context.consumeStacks(1);
+            }
+
+            @Override
+            public void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {
+                if (stacks > 0) {
+                    double bonusPerStack = CombatConfig.DEFAULT_FEROCITY_ATTACK_MULTIPLIER - 1.0;
+                    zones.multiplyBonus(1.0 + bonusPerStack * stacks);
+                }
+            }
+
+            @Override
+            public void onBeforeOutgoingAttack(
+                CombatParticipant owner,
+                int stacks,
+                MutableModifierZones zones,
+                CombatConfig config
+            ) {
+                if (stacks > 0) {
+                    double bonusPerStack = config.ferocityAttackMultiplier() - 1.0;
+                    zones.multiplyBonus(1.0 + bonusPerStack * stacks);
+                }
+            }
+        };
+    }
+
+    /**
+     * Lingering effect: adds +1 bonusAdd per stack to the next singular outgoing Attack and expires immediately
+     * after that single attack (only the first hit of a multi-hit card benefits).
+     */
+    public static CombatLingeringEffect sharpness() {
+        return new CombatLingeringEffect() {
+            @Override
+            public String id() {
+                return "sharpness";
+            }
+
+            @Override
+            public String triggerEvent() {
+                return CombatEvents.ON_BEFORE_ATTACK_CALC;
+            }
+
+            @Override
+            public boolean testCondition(CombatEffects.CombatTriggerView view, Object payload) {
+                return false;
+            }
+
+            @Override
+            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                // Applied via onBeforeOutgoingAttack and consumed via stacksConsumedAfterOutgoingAttack.
+            }
+
+            @Override
+            public void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {
+                if (stacks > 0) {
+                    zones.addBonus(stacks);
+                }
+            }
+
+            @Override
+            public int stacksConsumedAfterOutgoingAttack(int currentStacks) {
+                return currentStacks;
+            }
+        };
+    }
+
+    public static CombatLingeringEffect nextHealDamage() {
+        return new CombatLingeringEffect() {
+            @Override
+            public String id() {
+                return "next_heal_damage";
+            }
+
+            @Override
+            public String triggerEvent() {
+                return CombatEvents.ON_HEALED;
+            }
+
+            @Override
+            public boolean testCondition(CombatEffects.CombatTriggerView view, Object payload) {
+                if (!(payload instanceof HealPayload heal)
+                    || heal.targetEntityId() != view.ownerEntityId()
+                    || heal.attemptedAmount() <= 0
+                    || view.stacks() <= 0) {
+                    return false;
+                }
+                return view.aliveParticipants().stream()
+                    .anyMatch(p -> p.side() != view.owner().side());
+            }
+
+            @Override
+            public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                HealPayload heal = (HealPayload) payload;
+                List<CombatParticipant> enemies = context.aliveParticipants().stream()
+                    .filter(p -> p.side() != context.owner().side())
+                    .toList();
+                if (enemies.isEmpty()) {
+                    return;
+                }
+                CombatParticipant target = enemies.get(context.random().nextInt(enemies.size()));
+                context.consumeStacks(1);
+                context.dealEffectDamage(context.ownerEntityId(), target.entityId(), heal.attemptedAmount());
             }
         };
     }
@@ -245,6 +376,76 @@ public final class BuiltInCombatEffects {
                 for (int targetId : context.targetEntityIds()) {
                     context.applyLingeringEffect(targetId, lingeringId, count);
                 }
+            }
+        };
+    }
+
+    /**
+     * Parameterized primitive: {@code { "id": "transfer_random_debuff", "stacks": <optional int> }}.
+     * Repeats {@code stacks} times (default 1): chooses a random active NEGATIVE status on the target,
+     * removes 1 stack, and applies 1 stack to an opposing-side combatant (preferring the card's chosen
+     * opposing target when the effect targets SELF, otherwise a random living opponent).
+     */
+    public static CombatImmediateEffect transferRandomDebuffPrimitive() {
+        return new CombatImmediateEffect() {
+            @Override
+            public String id() {
+                return "transfer_random_debuff";
+            }
+
+            @Override
+            public void execute(CombatEffects.CombatEffectContext context) {
+                Integer stacksParam = context.optionalParamInt("stacks");
+                int count = stacksParam == null ? 1 : stacksParam;
+                if (count <= 0) {
+                    return;
+                }
+                for (int sourceTargetId : context.targetEntityIds()) {
+                    for (int i = 0; i < count; i++) {
+                        CombatParticipant sourceTarget = context.participant(sourceTargetId);
+                        if (sourceTarget == null || !sourceTarget.isAlive()) {
+                            break;
+                        }
+                        List<String> debuffIds = sourceTarget.statusesByPolarity(StatusPolarity.NEGATIVE).stream()
+                            .filter(status -> status.stacks() > 0)
+                            .map(CombatParticipant.ActiveStatus::statusId)
+                            .toList();
+                        if (debuffIds.isEmpty()) {
+                            break;
+                        }
+                        CombatParticipant recipient = resolveTransferRecipient(context, sourceTarget);
+                        if (recipient == null) {
+                            break;
+                        }
+                        String chosenStatusId = debuffIds.get(context.random().nextInt(debuffIds.size()));
+                        context.removeStatus(sourceTargetId, chosenStatusId, 1);
+                        context.applyStatus(context.sourceEntityId(), recipient.entityId(), chosenStatusId, 1);
+                    }
+                }
+            }
+
+            private CombatParticipant resolveTransferRecipient(
+                CombatEffects.CombatEffectContext context,
+                CombatParticipant sourceTarget
+            ) {
+                if (sourceTarget.entityId() == context.sourceEntityId()) {
+                    List<CombatParticipant> preferred = context.cardTargetEntityIds().stream()
+                        .map(context::participant)
+                        .filter(p -> p != null && p.isAlive() && p.side() != sourceTarget.side())
+                        .toList();
+                    if (!preferred.isEmpty()) {
+                        return preferred.size() == 1
+                            ? preferred.getFirst()
+                            : preferred.get(context.random().nextInt(preferred.size()));
+                    }
+                }
+                List<CombatParticipant> opponents = context.aliveParticipants().stream()
+                    .filter(p -> p.side() != sourceTarget.side())
+                    .toList();
+                if (opponents.isEmpty()) {
+                    return null;
+                }
+                return opponents.get(context.random().nextInt(opponents.size()));
             }
         };
     }
@@ -433,8 +634,8 @@ public final class BuiltInCombatEffects {
     }
 
     /**
-     * Duration-scaling negative status: +40% incoming Attack damage regardless of stack count,
-     * decaying by 1 stack at turn end.
+     * Duration-scaling negative status: incoming Attack damage multiplied by
+     * {@code vulnerable_attack_multiplier} in variables.json while stacks > 0, decaying by 1 stack at turn end.
      */
     public static CombatStatusEffect vulnerableStatus() {
         return new CombatStatusEffect() {
@@ -451,13 +652,91 @@ public final class BuiltInCombatEffects {
             @Override
             public void onBeforeIncomingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {
                 if (stacks > 0) {
-                    zones.multiplyFinal(1.4);
+                    zones.multiplyFinal(CombatConfig.DEFAULT_VULNERABLE_ATTACK_MULTIPLIER);
+                }
+            }
+
+            @Override
+            public void onBeforeIncomingAttack(
+                CombatParticipant owner,
+                int stacks,
+                MutableModifierZones zones,
+                CombatConfig config
+            ) {
+                if (stacks > 0) {
+                    zones.multiplyFinal(config.vulnerableAttackMultiplier());
                 }
             }
 
             @Override
             public int turnEndStackDecay(int currentStacks) {
                 return 1;
+            }
+        };
+    }
+
+    /**
+     * Duration-scaling negative status: outgoing Attack damage multiplied by
+     * {@code weak_attack_multiplier} in variables.json while stacks > 0, decaying by 1 stack at turn end.
+     */
+    public static CombatStatusEffect weakStatus() {
+        return new CombatStatusEffect() {
+            @Override
+            public String id() {
+                return "weak";
+            }
+
+            @Override
+            public StatusPolarity polarity() {
+                return StatusPolarity.NEGATIVE;
+            }
+
+            @Override
+            public void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {
+                if (stacks > 0) {
+                    zones.multiplyFinal(CombatConfig.DEFAULT_WEAK_ATTACK_MULTIPLIER);
+                }
+            }
+
+            @Override
+            public void onBeforeOutgoingAttack(
+                CombatParticipant owner,
+                int stacks,
+                MutableModifierZones zones,
+                CombatConfig config
+            ) {
+                if (stacks > 0) {
+                    zones.multiplyFinal(config.weakAttackMultiplier());
+                }
+            }
+
+            @Override
+            public int turnEndStackDecay(int currentStacks) {
+                return 1;
+            }
+        };
+    }
+
+    /**
+     * Potency-scaling positive status: adds +1 baseAdd outgoing Attack damage per stack for the rest of combat.
+     */
+    public static CombatStatusEffect strengthStatus() {
+        return new CombatStatusEffect() {
+            @Override
+            public String id() {
+                return "strength";
+            }
+
+            @Override
+            public StatusPolarity polarity() {
+                return StatusPolarity.POSITIVE;
+            }
+
+            @Override
+            public void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {
+                if (stacks > 0) {
+                    zones.addBase(stacks);
+                }
             }
         };
     }

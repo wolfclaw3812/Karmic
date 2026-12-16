@@ -299,6 +299,10 @@
           "$ref": "#/definitions/nonEmptyString",
           "description": "Display name for the enemy."
         },
+        "realm": {
+          "type": "integer",
+          "description": "Optional integer realm for the enemy."
+        },
         "maxHp": {
           "type": "integer",
           "minimum": 1,

@@ -12,9 +12,18 @@ import karmic.combat.EnemyEncounterModels.PlayerCombatSetup;
 import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
-import karmic.engine.EngineContracts.BonusEffects;
+import karmic.engine.EngineContracts.BonusConditionGroup;
+import karmic.engine.EngineContracts.ConditionCombinator;
 import karmic.engine.EngineContracts.EffectInvocation;
+import karmic.engine.EngineContracts.EffectTargeting;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.HybridChildEffect;
+import karmic.engine.EngineContracts.HybridChildTargeting;
+import karmic.engine.EngineContracts.HybridLingeringDefinition;
+import karmic.engine.EngineContracts.HybridScalingMode;
+import karmic.engine.EngineContracts.HybridStackLossRule;
+import karmic.engine.EngineContracts.PreviousAbilityCondition;
+import karmic.engine.EngineContracts.PreviousAbilityConditionType;
 import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.GameRandom;
@@ -39,6 +48,88 @@ class CombatTurnAndDamageResolutionTest {
     private static final CombatConfig DEFAULT_CONFIG = new CombatConfig(10, 10, 1024, 65535);
 
     @Test
+    void editorLingeringCatalogMatchesRegisteredEffects() throws IOException {
+        assertEquals(LingeringEffectCatalog.javascript(),
+            Files.readString(Path.of("tools", "lingering-effects.js")).replace("\r\n", "\n"),
+            "Run gradle :engine:generateLingeringEffectCatalog to refresh the lingering effect catalog");
+    }
+
+    @Test
+    void groupOverrideUsesLivingTargetsWhenTheEffectResolves() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        Ability ability = new Ability("spread", "Spread", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.TARGET_ENEMY), List.of(
+                EffectInvocation.of("attack", Map.of("amount", 20)),
+                new EffectInvocation("next_attack_damage", Map.of("stacks", 1), EffectTargeting.ALL_ENEMIES)
+            ));
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, List.of(ability), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 20, 10, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Living Targets", 1, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(7), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("spread", 1);
+        assertFalse(session.participant(1).isAlive());
+        assertTrue(session.participant(1).lingeringEffects().isEmpty());
+        assertEquals(1, session.participant(2).lingeringEffects().get(0).stacks());
+    }
+
+    @Test
+    void attackBuffConsumesOnlyStacksPresentForLastAttack() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        EffectInvocation attack = EffectInvocation.of("attack", Map.of("amount", 3));
+        EffectInvocation grantOne = new EffectInvocation("next_attack_damage", Map.of("stacks", 1), EffectTargeting.SELF);
+        EffectInvocation grantTwo = new EffectInvocation("next_attack_damage", Map.of("stacks", 2), EffectTargeting.SELF);
+        Ability seed = new Ability("seed", "Seed", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(grantOne));
+        Ability combo = new Ability("combo", "Combo", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(grantTwo, attack, grantOne, attack, grantTwo));
+        Ability afterAttack = new Ability("after", "After", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.TARGET_ENEMY), List.of(attack, grantOne));
+        Ability strike = new Ability("strike", "Strike", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(attack));
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, List.of(seed, combo, afterAttack, strike), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Timing", 1, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(7), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("seed", null);
+        session.activatePlayerAbility("combo", 1);
+        assertEquals(87, session.participant(1).currentHp(), "three stacks boost the first hit and four the second");
+        assertEquals(2, session.player().lingeringEffects().get(0).stacks(),
+            "only the two stacks added after the last hit persist");
+        assertTrue(session.presentationEvents().stream()
+            .filter(CombatPresentationEvent.LingeringEffectStacksChanged.class::isInstance)
+            .map(CombatPresentationEvent.LingeringEffectStacksChanged.class::cast)
+            .anyMatch(event -> event.effectId().equals("next_attack_damage") && event.stacks() == 2));
+
+        session.activatePlayerAbility("strike", 1);
+        assertEquals(82, session.participant(1).currentHp());
+        assertTrue(session.player().lingeringEffects().isEmpty());
+
+        session.activatePlayerAbility("after", 1);
+        assertEquals(79, session.participant(1).currentHp());
+        assertEquals(1, session.player().lingeringEffects().get(0).stacks(),
+            "an effect first granted after an attack must survive that ability");
+        session.activatePlayerAbility("strike", 1);
+        assertEquals(75, session.participant(1).currentHp());
+        assertTrue(session.player().lingeringEffects().isEmpty());
+    }
+
+    @Test
     void nextAttackDamageStacksAcrossTurnsAndExpiresAfterAllHitsAndTargets() {
         EffectRegistries registries = new EffectRegistries();
         registries.initialize(BuiltInCombatEffects.defaultDefinitions());
@@ -48,8 +139,11 @@ class CombatTurnAndDamageResolutionTest {
             List.of(EffectInvocation.of("effect_damage", Map.of("amount", 1))));
         Ability sweep = new Ability("sweep", "Sweep", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ENEMIES),
             List.of(EffectInvocation.of("attack", Map.of("amount", 3)),
-                EffectInvocation.of("attack", Map.of("amount", 1))),
-            null, new BonusEffects("poke", List.of(EffectInvocation.of("attack", Map.of("amount", 2)))));
+                EffectInvocation.of("attack", Map.of("amount", 1)),
+                new EffectInvocation("attack", Map.of("amount", 2), null,
+                    new BonusConditionGroup(ConditionCombinator.OR, List.of(
+                        new PreviousAbilityCondition(PreviousAbilityConditionType.ID_EQUALS, "poke")
+                    )))));
         Ability enemyAttack = new Ability("enemy_attack", "Attack", AbilityType.ACTIVE, List.of(QiCostTerm.any(1)),
             Set.of(TargetingRule.TARGET_ENEMY), List.of(EffectInvocation.of("attack", Map.of("amount", 1))));
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -92,7 +186,7 @@ class CombatTurnAndDamageResolutionTest {
     }
 
     @Test
-    void nextAttackDamageAddsAfterAttackMultipliers() {
+    void nextAttackDamageAddsToBaseBeforeAttackMultipliers() {
         EffectRegistries registries = new EffectRegistries();
         registries.initialize(BuiltInCombatEffects.defaultDefinitions());
         Ability weaken = new Ability("weaken", "Weaken", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
@@ -115,7 +209,8 @@ class CombatTurnAndDamageResolutionTest {
         session.activatePlayerAbility("weaken", 1);
         session.activatePlayerAbility("buff", null);
         session.activatePlayerAbility("attack", 1);
-        assertEquals(47, session.participant(1).currentHp());
+        // base=2 + next_attack_damage=1 (baseAdd) = 3; * 1.4 (Vulnerable) = 4.2 -> floor 4 -> 50 - 4 = 46
+        assertEquals(46, session.participant(1).currentHp());
     }
 
     @Test
@@ -179,11 +274,19 @@ class CombatTurnAndDamageResolutionTest {
         Ability starter = new Ability("starter", "Starter", AbilityType.ACTIVE, List.of(),
             Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "starter"))));
         Ability combo = new Ability("combo", "Combo", AbilityType.ACTIVE, List.of(),
-            Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "normal"))),
-            null, new BonusEffects("starter", List.of(EffectInvocation.of("record", Map.of("label", "bonus")))));
+            Set.of(TargetingRule.SELF), List.of(
+                EffectInvocation.of("record", Map.of("label", "normal")),
+                new EffectInvocation("record", Map.of("label", "bonus"), null,
+                    new BonusConditionGroup(ConditionCombinator.OR, List.of(
+                        new PreviousAbilityCondition(PreviousAbilityConditionType.ID_EQUALS, "starter")
+                    )))));
         Ability enemyAbility = new Ability("enemy", "Enemy", AbilityType.ACTIVE, List.of(QiCostTerm.any(1)),
-            Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "enemy"))),
-            null, new BonusEffects("enemy", List.of(EffectInvocation.of("record", Map.of("label", "enemy bonus")))));
+            Set.of(TargetingRule.SELF), List.of(
+                EffectInvocation.of("record", Map.of("label", "enemy")),
+                new EffectInvocation("record", Map.of("label", "enemy bonus"), null,
+                    new BonusConditionGroup(ConditionCombinator.OR, List.of(
+                        new PreviousAbilityCondition(PreviousAbilityConditionType.ID_EQUALS, "enemy")
+                    )))));
         Ability passive = new Ability("passive", "Passive", AbilityType.PASSIVE, List.of(),
             Set.of(TargetingRule.SELF), List.of(EffectInvocation.of("record", Map.of("label", "passive"))));
         PlayerCombatSetup player = new PlayerCombatSetup(
@@ -686,6 +789,260 @@ class CombatTurnAndDamageResolutionTest {
         session.activatePlayerAbility("a_lethal", null);
         assertEquals(CombatOutcome.DEFEAT, session.outcome());
         assertFalse(session.player().isAlive());
+    }
+
+    @Test
+    void strengthNextAttackDamageWeakAndVulnerableCombineInBaseAddAndFinalMult() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability buff = new Ability("buff", "Buff", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(
+            EffectInvocation.of("apply_status", Map.of("statusId", "strength", "stacks", 2)),
+            EffectInvocation.of("apply_lingering", Map.of("lingeringId", "next_attack_damage", "stacks", 3)),
+            EffectInvocation.of("apply_status", Map.of("statusId", "weak", "stacks", 1))
+        ));
+        Ability vuln = new Ability("vuln", "Vuln", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("apply_status", Map.of("statusId", "vulnerable", "stacks", 1))
+        ));
+        Ability strike = new Ability("strike", "Strike", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("attack", Map.of("amount", 5))
+        ));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0, List.of(buff, vuln, strike), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Status Math", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        // base=5, strength=+2 (baseAdd), next_attack_damage=+3 (baseAdd) => baseSum=10
+        // weak=0.75 (finalMult), vulnerable=1.4 (finalMult) => 10 * 0.75 * 1.4 = 10.5 => floor 10
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(11L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("buff", null);
+        session.activatePlayerAbility("vuln", 1);
+        session.activatePlayerAbility("strike", 1);
+        assertEquals(90, session.participant(1).currentHp());
+
+        // Turn end decays weak (1->0) on player while strength persists (2).
+        session.endPlayerTurn();
+        assertNull(session.player().status("weak"));
+        assertEquals(2, session.player().status("strength").stacks());
+    }
+
+    @Test
+    void ferocityScalesAdditivelyInBonusMultIgnoresNonAttackDamageAndConsumesOneStackPerAttack() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability gainFerocity = new Ability("gain_ferocity", "Gain Ferocity", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(
+            EffectInvocation.of("apply_lingering", Map.of("lingeringId", "ferocity", "stacks", 2))
+        ));
+        Ability strike = new Ability("strike", "Strike", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("attack", Map.of("amount", 10))
+        ));
+        Ability effectHit = new Ability("effect_hit", "Effect Hit", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("effect_damage", Map.of("amount", 10))
+        ));
+        Ability hpDrain = new Ability("hp_drain", "HP Drain", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("direct_hp", Map.of("amount", -10))
+        ));
+        Ability applyVuln = new Ability("apply_vuln", "Apply Vuln", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("apply_status", Map.of("statusId", "vulnerable", "stacks", 2))
+        ));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0,
+            List.of(gainFerocity, strike, effectHit, hpDrain, applyVuln), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Ferocity Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(14L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("gain_ferocity", null);
+        assertEquals(2, session.player().lingeringEffects().get(0).stacks());
+
+        // Effect damage and direct HP drain are unaffected by Ferocity and do not consume stacks.
+        session.activatePlayerAbility("effect_hit", 1);
+        session.activatePlayerAbility("hp_drain", 1);
+        assertEquals(80, session.participant(1).currentHp());
+        assertEquals(2, session.player().lingeringEffects().get(0).stacks());
+
+        // 2 stacks of Ferocity = bonusMult 1.2; Vulnerable = finalMult 1.4 => floor(10 * 1.2 * 1.4) = floor(16.8) = 16.
+        // Consumes 1 stack (2 -> 1).
+        session.activatePlayerAbility("apply_vuln", 1);
+        session.activatePlayerAbility("strike", 1);
+        assertEquals(64, session.participant(1).currentHp());
+        assertEquals(1, session.player().lingeringEffects().get(0).stacks());
+
+        // 1 stack of Ferocity = bonusMult 1.1; Vulnerable = finalMult 1.4 => floor(10 * 1.1 * 1.4) = floor(15.4) = 15.
+        // Consumes final stack (1 -> 0, expired).
+        session.activatePlayerAbility("strike", 1);
+        assertEquals(49, session.participant(1).currentHp());
+        assertTrue(session.player().lingeringEffects().isEmpty());
+    }
+
+    @Test
+    void sharpnessAddsBonusAddOnlyToFirstSingularAttackAndPersistsAcrossTurns() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability sharpen = new Ability("sharpen", "Sharpen", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(
+            EffectInvocation.of("apply_lingering", Map.of("lingeringId", "sharpness", "stacks", 3))
+        ));
+        Ability doubleStrike = new Ability("double_strike", "Double Strike", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("attack", Map.of("amount", 4)),
+            EffectInvocation.of("attack", Map.of("amount", 4))
+        ));
+        Ability applyVuln = new Ability("apply_vuln", "Apply Vuln", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("apply_status", Map.of("statusId", "vulnerable", "stacks", 2))
+        ));
+        Ability effectHit = new Ability("effect_hit", "Effect Hit", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("effect_damage", Map.of("amount", 5))
+        ));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0,
+            List.of(sharpen, doubleStrike, applyVuln, effectHit), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Sharpness Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(15L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        // Stack twice -> 6 stacks, persists across turn end and non-attack effect damage.
+        session.activatePlayerAbility("sharpen", null);
+        session.activatePlayerAbility("sharpen", null);
+        session.activatePlayerAbility("effect_hit", 1);
+        assertEquals(95, session.participant(1).currentHp());
+        assertEquals(6, session.player().lingeringEffects().get(0).stacks());
+
+        session.endPlayerTurn();
+        assertEquals(6, session.player().lingeringEffects().get(0).stacks());
+
+        // Apply Vulnerable (1.4 finalMult), then Double Strike (two 4-damage attacks):
+        // Hit 1: (4 + 6 bonusAdd) * 1.4 = 14 damage -> sharpness expires immediately!
+        // Hit 2: 4 * 1.4 = 5.6 -> floor 5 damage (no sharpness!)
+        // Total HP: 95 - 14 - 5 = 76.
+        session.activatePlayerAbility("apply_vuln", 1);
+        session.activatePlayerAbility("double_strike", 1);
+        assertEquals(76, session.participant(1).currentHp());
+        assertTrue(session.player().lingeringEffects().isEmpty());
+    }
+
+    @Test
+    void transferRandomDebuffMovesOnlyNegativeStatusesAndPrefersCardEnemyTarget() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability setup = new Ability("setup", "Setup", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(
+            EffectInvocation.of("apply_status", Map.of("statusId", "poison", "stacks", 2)),
+            EffectInvocation.of("apply_status", Map.of("statusId", "strength", "stacks", 3)),
+            EffectInvocation.of("apply_lingering", Map.of("lingeringId", "next_attack_damage", "stacks", 2))
+        ));
+        Ability cleanse = new Ability("cleanse", "Cleanse", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            new EffectInvocation("transfer_random_debuff", Map.of("stacks", 2), EffectTargeting.SELF)
+        ));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0, List.of(setup, cleanse), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Enemy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Transfer Test", 10, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(12L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        session.activatePlayerAbility("setup", null);
+        session.activatePlayerAbility("cleanse", 2);
+
+        assertNull(session.player().status("poison"));
+        assertEquals(3, session.player().status("strength").stacks());
+        assertEquals(2, session.player().lingeringEffects().get(0).stacks());
+        assertEquals(2, session.participant(2).status("poison").stacks());
+        assertNull(session.participant(1).status("poison"));
+    }
+
+    @Test
+    void inlineHybridLingeringMergesStacksScalesPerStackBeforeLossAndSupportsAnyParticipantDefeated() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        HybridLingeringDefinition turnEndBurn = new HybridLingeringDefinition(
+            CombatEvents.ON_TURN_END,
+            2,
+            HybridScalingMode.PER_STACK,
+            HybridStackLossRule.onTrigger(1),
+            List.of(new HybridChildEffect("effect_damage", Map.of("amount", 3), HybridChildTargeting.ALL_ENEMIES))
+        );
+        HybridLingeringDefinition onAnyDefeat = new HybridLingeringDefinition(
+            CombatEvents.ON_ANY_PARTICIPANT_DEFEATED,
+            1,
+            HybridScalingMode.FIXED,
+            HybridStackLossRule.none(),
+            List.of(new HybridChildEffect(
+                "defend",
+                Map.of("amount", 5),
+                HybridChildTargeting.SELF,
+                new BonusConditionGroup(ConditionCombinator.AND, List.of(
+                    new PreviousAbilityCondition(PreviousAbilityConditionType.ID_CONTAINS, "fire"),
+                    new PreviousAbilityCondition(PreviousAbilityConditionType.ID_NOT_CONTAINS, "basic")
+                ))
+            ))
+        );
+
+        Ability applyBurn = new Ability("apply_burn", "Apply Burn", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(
+            EffectInvocation.hybrid(turnEndBurn, null, null)
+        ));
+        Ability fireFinisher = new Ability("fire_finisher", "Fire Finisher", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(
+            EffectInvocation.of("attack", Map.of("amount", 10))
+        ));
+        Ability passiveDefeat = new Ability("p_defeat", "Passive Defeat", AbilityType.PASSIVE, List.of(), Set.of(TargetingRule.SELF), List.of(
+            EffectInvocation.hybrid(onAnyDefeat, null, null)
+        ));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0, List.of(applyBurn, fireFinisher), List.of(passiveDefeat)
+        );
+        EnemyTemplate weakEnemy = new EnemyTemplate(1, "Minion", 10, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyTemplate boss = new EnemyTemplate(2, "Boss", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Hybrid Test", 10, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 2)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(13L), player, encounter, Map.of(1, weakEnemy, 2, boss)
+        );
+        session.startCombat();
+
+        // Apply twice -> merges to 4 stacks.
+        session.activatePlayerAbility("apply_burn", null);
+        session.activatePlayerAbility("apply_burn", null);
+        // End turn: triggers at 4 stacks * 3 = 12 damage to both enemies (kills Minion!), then loses 1 stack -> 3 stacks.
+        // Note: previousActiveAbilityId is "apply_burn" (not fire), so passiveDefeat's child condition does NOT trigger block.
+        session.endPlayerTurn();
+        assertFalse(session.participant(1).isAlive());
+        assertEquals(88, session.participant(2).currentHp());
+        assertEquals(0, session.player().block());
+        int burnStacks = session.player().lingeringEffects().stream()
+            .filter(e -> e.triggerEvent().equals(CombatEvents.ON_TURN_END))
+            .findFirst().orElseThrow().stacks();
+        assertEquals(3, burnStacks);
     }
 
     private static int indexOf(List<CombatPresentationEvent> events, Class<?> type) {

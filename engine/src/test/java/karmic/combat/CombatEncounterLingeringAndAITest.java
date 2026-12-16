@@ -18,6 +18,8 @@ import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.EffectInvocation;
+import karmic.engine.EngineContracts.EffectTargeting;
 import karmic.engine.EngineContracts.LingeringEffectDefinition;
 import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.TargetingRule;
@@ -40,6 +42,91 @@ import static org.junit.jupiter.api.Assertions.*;
 class CombatEncounterLingeringAndAITest {
 
     private static final CombatConfig DEFAULT_CONFIG = new CombatConfig(10, 10, 1024, 65535);
+
+    @Test
+    void loadedEffectsUseIndependentTargetsForPassivesAndBonuses(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("abilities.json");
+        java.nio.file.Files.writeString(file, """
+            {"abilities":[
+              {"id":"passive","name":"Passive","type":"PASSIVE","cost":[],"targetingRules":["SELF"],
+               "effects":[{"id":"effect_damage","amount":1,"targeting":"ALL_ENEMIES"}]},
+              {"id":"starter","name":"Starter","type":"ACTIVE","cost":[],"targetingRules":["SELF"],
+               "effects":[{"id":"defend","amount":1}]},
+              {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],"targetingRules":["TARGET_ENEMY"],
+               "effects":[{"id":"attack","amount":4},
+                 {"id":"next_attack_damage","stacks":1,"targeting":"SELF"},
+                 {"id":"effect_damage","amount":2,"targeting":"ALL_ENEMIES"},
+                 {"id":"defend","amount":3,"targeting":"ALL_ALLIES"},
+                 {"id":"defend","amount":2,"targeting":"SELF",
+                  "bonusConditions":{"combinator":"OR","conditions":[{"type":"ID_EQUALS","value":"starter"}]}}]}
+            ]}
+            """);
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        var result = new ContentLoader(new WarningLog(tempDir.resolve("warnings.log")))
+            .loadAbilities(file, registries.ability());
+        assertTrue(result.invalidEntries().isEmpty());
+        List<Ability> abilities = result.validEntries();
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100, Map.of(), 0, List.of(abilities.get(1), abilities.get(2)), List.of(abilities.get(0))
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Enemy", 20, 10, Map.of(), 0, List.of(), List.of());
+        EnemyTemplate allyTemplate = new EnemyTemplate(2, "Ally", 20, 1, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Targets", 1, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(4), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+        CombatParticipant ally = session.summonParticipant(CombatSide.PLAYER_SIDE, 1, allyTemplate);
+        session.activatePlayerAbility("starter", null);
+        session.activatePlayerAbility("combo", 1);
+
+        assertEquals(13, session.participant(1).currentHp());
+        assertEquals(17, session.participant(2).currentHp());
+        assertEquals(6, session.player().block());
+        assertEquals(3, ally.block());
+        assertEquals(1, session.player().lingeringEffects().get(0).stacks());
+        assertTrue(session.participant(1).lingeringEffects().isEmpty());
+        var activation = session.presentationEvents().stream()
+            .filter(CombatPresentationEvent.AbilityActivated.class::isInstance)
+            .map(CombatPresentationEvent.AbilityActivated.class::cast)
+            .filter(event -> event.abilityId().equals("combo")).findFirst().orElseThrow();
+        assertEquals(List.of(1), activation.targetEntityIds(), "activation events keep ability-level targets");
+    }
+
+    @Test
+    void enemyEffectsResolveOverridesRelativeToTheEnemyActor() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        Ability ability = new Ability("enemy_effects", "Enemy Effects", AbilityType.ACTIVE,
+            List.of(QiCostTerm.any(1)), Set.of(TargetingRule.SELF), List.of(
+                new EffectInvocation("effect_damage", Map.of("amount", 1), EffectTargeting.ALL_ENEMIES),
+                new EffectInvocation("defend", Map.of("amount", 2), EffectTargeting.ALL_ALLIES),
+                new EffectInvocation("next_attack_damage", Map.of("stacks", 1), EffectTargeting.SELF)
+            ));
+        EnemyTemplate actor = new EnemyTemplate(1, "Actor", 20, 100, Map.of(Element.FIRE, 1), 1,
+            List.of(ability), List.of());
+        EnemyTemplate other = new EnemyTemplate(2, "Other", 20, 1, Map.of(), 0, List.of(), List.of());
+        PlayerCombatSetup player = new PlayerCombatSetup("Hero", 50, 50, 100, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Enemy Targets", 1, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 2)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(5), player, encounter, Map.of(1, actor, 2, other)
+        );
+        session.startCombat();
+        CombatParticipant ally = session.summonParticipant(CombatSide.PLAYER_SIDE, 1, other);
+        session.endPlayerTurn();
+        session.executeCurrentEnemyTurn();
+        assertEquals(49, session.player().currentHp());
+        assertEquals(19, ally.currentHp());
+        assertEquals(2, session.participant(1).block());
+        assertEquals(2, session.participant(2).block());
+        assertEquals(1, session.participant(1).lingeringEffects().get(0).stacks());
+        assertTrue(session.player().lingeringEffects().isEmpty());
+    }
 
     @Test
     void encounterPoolLoaderParsesFloor1DraftAndExcludesZeroWeightFromSelection(@TempDir Path tempDir) throws IOException {
@@ -555,11 +642,15 @@ class CombatEncounterLingeringAndAITest {
               {"id":"SWORD_upper","name":"Upper","type":"ACTIVE","cost":[],
                "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":1}]},
               {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],
-               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":2}],
-               "bonusEffects":{"previousAbilityId":"stone","conditions":[
-                 {"type":"ID_EQUALS","value":"fire_sword"},{"type":"ID_CONTAINS","value":"sword"},
-                 {"type":"ID_EQUALS","value":"axe"}
-               ],"effects":[{"id":"attack","amount":4}]}}
+               "targetingRules":["TARGET_ENEMY"],"effects":[
+                 {"id":"attack","amount":2},
+                 {"id":"attack","amount":4,"bonusConditions":{"combinator":"OR","conditions":[
+                   {"type":"ID_EQUALS","value":"stone"},
+                   {"type":"ID_EQUALS","value":"fire_sword"},
+                   {"type":"ID_CONTAINS","value":"sword"},
+                   {"type":"ID_EQUALS","value":"axe"}
+                 ]}}
+               ]}
             ]}
             """);
         EffectRegistries registries = new EffectRegistries();
@@ -606,8 +697,12 @@ class CombatEncounterLingeringAndAITest {
               {"id":"starter","name":"Starter","type":"ACTIVE","cost":[],
                "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":2}]},
               {"id":"combo","name":"Combo","type":"ACTIVE","cost":[],
-               "targetingRules":["TARGET_ENEMY"],"effects":[{"id":"attack","amount":3}],
-               "bonusEffects":{"previousAbilityId":"starter","effects":[{"id":"attack","amount":4}]}}
+               "targetingRules":["TARGET_ENEMY"],"effects":[
+                 {"id":"attack","amount":3},
+                 {"id":"attack","amount":4,"bonusConditions":{"combinator":"OR","conditions":[
+                   {"type":"ID_EQUALS","value":"starter"}
+                 ]}}
+               ]}
             ]}
             """);
         EffectRegistries registries = new EffectRegistries();
@@ -731,5 +826,147 @@ class CombatEncounterLingeringAndAITest {
         assertTrue(session.player().isAlive());
         assertFalse(session.participant(1).isAlive());
         assertEquals(0, session.participant(1).currentHp());
+    }
+
+    @Test
+    void nextHealDamageConsumesOneStackPerHealIncludingOverhealAndDealsEffectDamage() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability stack1 = new Ability(
+            "stack1", "Stack 1", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation("next_heal_damage", Map.of("stacks", 1)))
+        );
+        Ability stack2 = new Ability(
+            "stack2", "Stack 2", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation("apply_lingering", Map.of("lingeringId", "next_heal_damage", "stacks", 2)))
+        );
+        Ability healSelf7 = new Ability(
+            "heal7", "Heal 7", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation("direct_hp", Map.of("amount", 7)))
+        );
+        Ability healSelf6 = new Ability(
+            "heal6", "Heal 6", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation("direct_hp", Map.of("amount", 6)))
+        );
+        Ability healSelf4 = new Ability(
+            "heal4", "Heal 4", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation("direct_hp", Map.of("amount", 4)))
+        );
+        Ability healEnemy = new Ability(
+            "heal_enemy", "Heal Enemy", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(new EffectInvocation("direct_hp", Map.of("amount", 5)))
+        );
+        Ability prepEnemy = new Ability(
+            "prep_enemy", "Prep Enemy", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(
+                new EffectInvocation("defend", Map.of("amount", 3)),
+                new EffectInvocation("apply_status", Map.of("statusId", "vulnerable", "stacks", 2))
+            )
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 45, 50, 100.0, Map.of(), 0,
+            List.of(stack1, stack2, healSelf7, healSelf6, healSelf4, healEnemy, prepEnemy), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 30, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Next Heal Damage", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(1L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // Give enemy 3 Block and 2 Vulnerable to confirm Effect damage is blocked by Block and ignores Vulnerable.
+        session.activatePlayerAbility("prep_enemy", 1);
+        assertEquals(3, session.participant(1).block());
+        assertEquals(2, session.participant(1).status("vulnerable").stacks());
+
+        // Stack next_heal_damage: 1 + 2 = 3 stacks.
+        session.activatePlayerAbility("stack1", null);
+        session.activatePlayerAbility("stack2", null);
+        assertEquals(3, session.player().lingeringEffects().get(0).stacks());
+
+        // Partial overheal (45 -> 50, attempted 7): consumes 1 stack (3 -> 2), deals 7 Effect damage (3 blocked, 4 HP).
+        session.activatePlayerAbility("heal7", null);
+        assertEquals(50, session.player().currentHp());
+        assertEquals(2, session.player().lingeringEffects().get(0).stacks());
+        assertEquals(0, session.participant(1).block());
+        assertEquals(26, session.participant(1).currentHp());
+
+        // Full-HP heal (50 -> 50, attempted 6): still triggers, consumes 1 stack (2 -> 1), deals 6 Effect damage.
+        session.activatePlayerAbility("heal6", null);
+        assertEquals(1, session.player().lingeringEffects().get(0).stacks());
+        assertEquals(20, session.participant(1).currentHp());
+
+        // Healing an enemy does not trigger the player's next_heal_damage.
+        session.activatePlayerAbility("heal_enemy", 1);
+        assertEquals(1, session.player().lingeringEffects().get(0).stacks());
+        assertEquals(25, session.participant(1).currentHp());
+
+        // Final stack consumed (1 -> 0): expires effect and deals 4 Effect damage (25 -> 21).
+        session.activatePlayerAbility("heal4", null);
+        assertTrue(session.player().lingeringEffects().isEmpty());
+        assertEquals(21, session.participant(1).currentHp());
+
+        // Subsequent heal with no stacks remaining deals no damage.
+        session.activatePlayerAbility("heal4", null);
+        assertEquals(21, session.participant(1).currentHp());
+    }
+
+    @Test
+    void nextHealDamageTargetsRandomLivingEnemyDeterministically() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability stack3 = new Ability(
+            "stack3", "Stack 3", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation("next_heal_damage", Map.of("stacks", 3)))
+        );
+        Ability heal5 = new Ability(
+            "heal5", "Heal 5", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation("direct_hp", Map.of("amount", 5)))
+        );
+        Ability killEnemy = new Ability(
+            "kill", "Kill", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(new EffectInvocation("effect_damage", Map.of("amount", 50)))
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100.0, Map.of(), 0, List.of(stack3, heal5, killEnemy), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 30, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Random Enemy", 10,
+            List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1), new EnemySpawn(3, 1)),
+            List.of(), List.of()
+        );
+
+        CombatSession run1 = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(42L), player, encounter, Map.of(1, enemy)
+        );
+        CombatSession run2 = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(42L), player, encounter, Map.of(1, enemy)
+        );
+
+        for (CombatSession session : List.of(run1, run2)) {
+            session.startCombat();
+            session.activatePlayerAbility("kill", 1);
+            assertFalse(session.participant(1).isAlive());
+            session.activatePlayerAbility("stack3", null);
+            session.activatePlayerAbility("heal5", null);
+            session.activatePlayerAbility("heal5", null);
+            session.activatePlayerAbility("heal5", null);
+        }
+
+        // Defeated enemy (id 1) stays at 0 HP; total damage dealt to living enemies (ids 2 & 3) is 15.
+        assertEquals(0, run1.participant(1).currentHp());
+        int totalDamage = (30 - run1.participant(2).currentHp()) + (30 - run1.participant(3).currentHp());
+        assertEquals(15, totalDamage);
+        // Same seed produces identical random target selection.
+        assertEquals(run1.participant(2).currentHp(), run2.participant(2).currentHp());
+        assertEquals(run1.participant(3).currentHp(), run2.participant(3).currentHp());
     }
 }

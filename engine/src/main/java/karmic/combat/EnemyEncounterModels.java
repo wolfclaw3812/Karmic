@@ -86,7 +86,8 @@ public final class EnemyEncounterModels {
         List<Ability> passiveAbilities,
         EnemyAiModels.EnemyAiProfile ai,
         String sprite,
-        String portrait
+        String portrait,
+        Integer realm
     ) {
         public EnemyTemplate {
             if (enemyId < 1) {
@@ -123,6 +124,35 @@ public final class EnemyEncounterModels {
             int baseQiDrawCount,
             List<Ability> activeAbilities,
             List<Ability> passiveAbilities,
+            EnemyAiModels.EnemyAiProfile ai,
+            String sprite,
+            String portrait
+        ) {
+            this(
+                enemyId,
+                name,
+                maxHp,
+                speed,
+                spiritRoots,
+                baseQiDrawCount,
+                activeAbilities,
+                passiveAbilities,
+                ai,
+                sprite,
+                portrait,
+                null
+            );
+        }
+
+        public EnemyTemplate(
+            int enemyId,
+            String name,
+            int maxHp,
+            double speed,
+            Map<Element, Integer> spiritRoots,
+            int baseQiDrawCount,
+            List<Ability> activeAbilities,
+            List<Ability> passiveAbilities,
             EnemyAiModels.EnemyAiProfile ai
         ) {
             this(
@@ -135,6 +165,7 @@ public final class EnemyEncounterModels {
                 activeAbilities,
                 passiveAbilities,
                 ai,
+                null,
                 null,
                 null
             );

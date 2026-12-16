@@ -7,6 +7,40 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+def compileEngine = tasks.named('compileJava')
+def lingeringCatalog = rootProject.file('tools/lingering-effects.js')
+def statusCatalog = rootProject.file('tools/status-effects.js')
+
+tasks.register('generateLingeringEffectCatalog', JavaExec) {
+    dependsOn compileEngine
+    classpath = files(compileEngine.flatMap { it.destinationDirectory }, configurations.runtimeClasspath)
+    mainClass = 'karmic.combat.LingeringEffectCatalog'
+    args lingeringCatalog.absolutePath
+    inputs.files(compileEngine.flatMap { it.destinationDirectory })
+    outputs.file(lingeringCatalog)
+    onlyIf { compileEngine.get().state.failure == null }
+}
+
+tasks.register('generateStatusEffectCatalog', JavaExec) {
+    dependsOn compileEngine
+    classpath = files(compileEngine.flatMap { it.destinationDirectory }, configurations.runtimeClasspath)
+    mainClass = 'karmic.combat.StatusEffectCatalog'
+    args statusCatalog.absolutePath
+    inputs.files(compileEngine.flatMap { it.destinationDirectory })
+    outputs.file(statusCatalog)
+    onlyIf { compileEngine.get().state.failure == null }
+}
+
+compileEngine.configure {
+    finalizedBy tasks.named('generateLingeringEffectCatalog')
+    finalizedBy tasks.named('generateStatusEffectCatalog')
+}
+
+tasks.named('test') {
+    dependsOn tasks.named('generateLingeringEffectCatalog')
+    dependsOn tasks.named('generateStatusEffectCatalog')
+}
+
 tasks.register('verifyMapGenerator', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

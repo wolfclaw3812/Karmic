@@ -8,6 +8,7 @@ import karmic.engine.EngineContracts.ImmediateEffectDefinition;
 import karmic.engine.EngineContracts.LingeringEffectDefinition;
 import karmic.engine.EngineContracts.StatusEffectDefinition;
 import karmic.engine.EngineContracts.StatusPolarity;
+import karmic.engine.GameRandom;
 
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,22 @@ public final class CombatEffects {
         void onTrigger(CombatTriggerContext context, Object payload);
 
         default void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {}
+
+        default void onBeforeOutgoingAttack(
+            CombatParticipant owner,
+            int stacks,
+            MutableModifierZones zones,
+            CombatConfig config
+        ) {
+            onBeforeOutgoingAttack(owner, stacks, zones);
+        }
+
+        /**
+         * Optional number of stacks to consume immediately after a single outgoing Attack resolves.
+         */
+        default int stacksConsumedAfterOutgoingAttack(int currentStacks) {
+            return 0;
+        }
 
         default Integer initialCharges() {
             return null;
@@ -87,7 +104,27 @@ public final class CombatEffects {
 
         default void onTurnStart(CombatStatusContext context) {}
 
+        default void onBeforeOutgoingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {}
+
+        default void onBeforeOutgoingAttack(
+            CombatParticipant owner,
+            int stacks,
+            MutableModifierZones zones,
+            CombatConfig config
+        ) {
+            onBeforeOutgoingAttack(owner, stacks, zones);
+        }
+
         default void onBeforeIncomingAttack(CombatParticipant owner, int stacks, MutableModifierZones zones) {}
+
+        default void onBeforeIncomingAttack(
+            CombatParticipant owner,
+            int stacks,
+            MutableModifierZones zones,
+            CombatConfig config
+        ) {
+            onBeforeIncomingAttack(owner, stacks, zones);
+        }
 
         default int turnStartStackDecay(int currentStacks) {
             return 0;
@@ -99,6 +136,8 @@ public final class CombatEffects {
     }
 
     public interface CombatTriggerView {
+        String instanceId();
+
         int ownerEntityId();
 
         int stacks();
@@ -114,6 +153,8 @@ public final class CombatEffects {
         CombatParticipant participant(int entityId);
 
         List<CombatParticipant> aliveParticipants();
+
+        GameRandom random();
 
         void dealAttackDamage(int sourceEntityId, int targetEntityId, double baseDamage);
 
@@ -144,6 +185,10 @@ public final class CombatEffects {
         int sourceEntityId();
 
         List<Integer> targetEntityIds();
+
+        default List<Integer> cardTargetEntityIds() {
+            return targetEntityIds();
+        }
 
         default Map<String, Object> params() {
             return Map.of();
@@ -197,9 +242,9 @@ public final class CombatEffects {
     }
 
     public interface CombatTriggerContext extends CombatActions, CombatTriggerView {
-        String instanceId();
-
         int depth();
+
+        void consumeStacks(int stacks);
     }
 
     public interface CombatStatusContext extends CombatActions {
