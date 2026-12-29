@@ -1,0 +1,688 @@
+{
+  "_TODO": "Define enemy templates referenced by enemyID in data/pools/enemy_encounters_floor*.json.",
+  "enemies": [
+    {
+      "id": 1,
+      "name": "Unlucky Fool",
+      "maxHp": 20,
+      "speed": 1,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "ai": {}
+    },
+    {
+      "id": 2,
+      "name": "Wandering Swordsman",
+      "maxHp": 30,
+      "speed": 18,
+      "spiritRoots": {
+        "METAL": 2,
+        "WOOD": 0,
+        "WATER": 0,
+        "FIRE": 2,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_2_double_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {}
+    },
+    {
+      "id": 3,
+      "name": "Farmer",
+      "maxHp": 40,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {}
+    },
+    {
+      "id": 5,
+      "name": "Sword Dummy",
+      "maxHp": 15,
+      "speed": 5,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 1,
+      "activeAbilities": [
+        "sword_1_basic"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {}
+    },
+    {
+      "id": 6,
+      "name": "Sword Rack",
+      "maxHp": 50,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 100,
+        "WOOD": 0,
+        "WATER": 0,
+        "FIRE": 0,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 3,
+      "activeAbilities": [
+        "sword_1_basic",
+        "sword_1_block",
+        "basic_2_double_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "sword_1_basic",
+              "sword_1_block",
+              "basic_2_double_attack"
+            ],
+            "target": "PLAYER",
+            "requireFullQiUpfront": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "name": "Hunter",
+      "maxHp": 40,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 10,
+        "WOOD": 10,
+        "WATER": 10,
+        "FIRE": 10,
+        "EARTH": 10
+      },
+      "baseQiDrawCount": 3,
+      "activeAbilities": [
+        "basic_1_attack",
+        "enemy_snipe",
+        "enemy_ambush"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "enemy_ambush",
+              "enemy_ambush",
+              "enemy_snipe"
+            ],
+            "target": "PLAYER"
+          },
+          {
+            "combo": [
+              "enemy_ambush",
+              "enemy_snipe"
+            ],
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "name": "Fortune",
+      "maxHp": 20,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "random_2_attack",
+        "random_2_defend",
+        "random_2_heal"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {}
+    },
+    {
+      "id": 9,
+      "name": "Minor Beast",
+      "maxHp": 20,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_1_bite"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {}
+    },
+    {
+      "id": 15,
+      "name": "Dog",
+      "maxHp": 20,
+      "speed": 5,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 1,
+      "activeAbilities": [
+        "enemy_1_bite"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {}
+    },
+    {
+      "id": 21,
+      "name": "Crossbowman",
+      "maxHp": 20,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_1_reload",
+        "enemy_1_shoot"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "enemy_1_reload",
+              "enemy_1_shoot"
+            ],
+            "target": "PLAYER",
+            "requireFullQiUpfront": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "name": "Beginner Cultivator",
+      "maxHp": 40,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 3,
+      "activeAbilities": [
+        "earth_1_basic",
+        "fire_1_basic",
+        "metal_1_basic",
+        "water_1_basic",
+        "wood_1_basic"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "metal_1_basic",
+              "wood_1_basic",
+              "water_1_basic",
+              "fire_1_basic",
+              "earth_1_basic"
+            ],
+            "target": "PLAYER",
+            "requireFullQiUpfront": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "name": "Formation Salvager",
+      "maxHp": 25,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack",
+        "basic_1_formation"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "ability": "basic_1_formation",
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "name": "Crag Turtle",
+      "maxHp": 60,
+      "speed": 5,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_1_shell_bash",
+        "enemy_1_defensive_curl"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "enemy_1_defensive_curl",
+              "enemy_1_shell_bash"
+            ],
+            "target": "PLAYER",
+            "requireFullQiUpfront": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "name": "Ember Wisp",
+      "maxHp": 15,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 1,
+      "activeAbilities": [
+        "basic_1_attack",
+        "enemy_1_spark"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {}
+    },
+    {
+      "id": 26,
+      "name": "Talisman Peddler",
+      "maxHp": 30,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack",
+        "enemy_1_talisman_blade"
+      ],
+      "passiveAbilities": [],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "ability": "enemy_1_talisman_blade",
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "name": "Elemental Initiate: Fire",
+      "maxHp": 50,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 5,
+        "WATER": 0,
+        "FIRE": 10,
+        "EARTH": 5
+      },
+      "baseQiDrawCount": 4,
+      "activeAbilities": [
+        "wood_1_fragrance",
+        "fire_1_scorch",
+        "fire_1_burn",
+        "fire_1_basic"
+      ],
+      "passiveAbilities": [],
+      "realm": 2,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "wood_1_fragrance",
+              "fire_1_burn"
+            ],
+            "target": "PLAYER"
+          },
+          {
+            "combo": [
+              "wood_1_fragrance",
+              "fire_1_scorch"
+            ],
+            "target": "PLAYER"
+          },
+          {
+            "ability": "wood_1_fragrance",
+            "when": {
+              "selfHpPercentBelow": 30
+            },
+            "target": "PLAYER",
+            "maxConsecutive": 1
+          },
+          {
+            "ability": "fire_1_basic",
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "Elemental Initiate: Wood",
+      "maxHp": 50,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 10,
+        "WATER": 5,
+        "FIRE": 5,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 4,
+      "activeAbilities": [
+        "wood_1_fragrance",
+        "wood_1_thorn",
+        "wood_1_basic",
+        "water_1_heal"
+      ],
+      "passiveAbilities": [],
+      "realm": 2,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "water_1_heal",
+              "wood_1_fragrance"
+            ],
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "name": "Elemental Initiate: Metal",
+      "maxHp": 50,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 10,
+        "WOOD": 0,
+        "WATER": 5,
+        "FIRE": 0,
+        "EARTH": 5
+      },
+      "baseQiDrawCount": 4,
+      "activeAbilities": [
+        "metal_1_basic",
+        "metal_1_strike",
+        "metal_1_block"
+      ],
+      "passiveAbilities": [],
+      "realm": 2,
+      "ai": {}
+    },
+    {
+      "id": 13,
+      "name": "Elemental Initiate: Water",
+      "maxHp": 60,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 5,
+        "WOOD": 5,
+        "WATER": 10,
+        "FIRE": 0,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 4,
+      "activeAbilities": [
+        "water_1_heal",
+        "water_1_scald",
+        "water_1_basic"
+      ],
+      "passiveAbilities": [],
+      "realm": 2,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "water_1_scald",
+              "water_1_heal"
+            ],
+            "target": "PLAYER"
+          }
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "name": "Elemental Initiate: Earth",
+      "maxHp": 60,
+      "speed": 8,
+      "spiritRoots": {
+        "METAL": 5,
+        "WOOD": 0,
+        "WATER": 0,
+        "FIRE": 5,
+        "EARTH": 10
+      },
+      "baseQiDrawCount": 4,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 2,
+      "ai": {}
+    },
+    {
+      "id": 16,
+      "name": "Gate Guardian",
+      "maxHp": 250,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 3,
+      "ai": {}
+    },
+    {
+      "id": 17,
+      "name": "Elemental Disciple: Fire",
+      "maxHp": 120,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 3,
+      "ai": {}
+    },
+    {
+      "id": 4,
+      "name": "\"Farmer\"",
+      "maxHp": 280,
+      "speed": 40,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 40,
+        "WATER": 20,
+        "FIRE": 0,
+        "EARTH": 20
+      },
+      "baseQiDrawCount": 8,
+      "activeAbilities": [
+        "wood_1_fragrance"
+      ],
+      "passiveAbilities": [],
+      "realm": 4,
+      "ai": {}
+    },
+    {
+      "id": 18,
+      "name": "Elemental Adept: Fire",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 4,
+      "ai": {}
+    },
+    {
+      "id": 19,
+      "name": "Elemental Master: Fire",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 5,
+      "ai": {}
+    },
+    {
+      "id": 20,
+      "name": "The First Flame",
+      "maxHp": 20,
+      "speed": 15,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 50,
+        "WATER": 0,
+        "FIRE": 100,
+        "EARTH": 50
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
+      "realm": 5,
+      "ai": {}
+    }
+  ]
+}

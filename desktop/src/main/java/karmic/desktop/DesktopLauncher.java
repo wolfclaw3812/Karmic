@@ -1,7 +1,10 @@
 package karmic.desktop;
 
+import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
+import karmic.desktop.settings.GameSettings;
+import karmic.desktop.settings.SettingsStore;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,10 +18,20 @@ public final class DesktopLauncher {
     public static void main(String[] args) {
         Path projectRoot = resolveProjectRoot(args, Path.of("").toAbsolutePath().normalize());
         int autoExitFrames = resolveAutoExitFrames(args);
+        GameSettings settings = new SettingsStore(projectRoot.resolve("saves").resolve("settings.json")).load();
 
         Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("Karmic");
-        config.setWindowedMode(1280, 720);
+        if (settings.windowMode == GameSettings.WindowMode.BORDERLESS) {
+            Graphics.DisplayMode mode = Lwjgl3ApplicationConfiguration.getDisplayMode();
+            config.setDecorated(false);
+            config.setWindowedMode(mode.width, mode.height);
+            config.setWindowPosition(0, 0);
+        } else {
+            config.setWindowedMode(settings.windowWidth, settings.windowHeight);
+        }
+        config.setResizable(true);
+        config.setWindowSizeLimits(GameSettings.MIN_WIDTH, GameSettings.MIN_HEIGHT, -1, -1);
         config.useVsync(true);
         config.setForegroundFPS(60);
 

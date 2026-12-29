@@ -15,9 +15,30 @@ public final class EngineFoundationsTest {
     private static void seededRandomReproducesChoices() {
         GameRandom first = new GameRandom(42);
         GameRandom second = new GameRandom(42);
-        for (int i = 0; i < 100; i++) {
+        for (int i = 0; i < 50; i++) {
             check(first.nextInt(0, 1000) == second.nextInt(0, 1000),
                 "matching seeds must reproduce random choices");
+        }
+        GameRandom restored = GameRandom.fromState(first.seed(), first.state());
+        GameRandom copied = first.copy();
+        for (int i = 0; i < 50; i++) {
+            int expectedInt = first.nextInt(-5000, 5000);
+            long expectedLong = first.nextLong(1_000_000_000_000L);
+            double expectedDouble = first.nextDouble();
+            check(restored.nextInt(-5000, 5000) == expectedInt,
+                "fromState must reproduce bounded int sequence");
+            check(restored.nextLong(1_000_000_000_000L) == expectedLong,
+                "fromState must reproduce bounded long sequence");
+            check(Double.compare(restored.nextDouble(), expectedDouble) == 0,
+                "fromState must reproduce double sequence");
+            check(copied.nextInt(-5000, 5000) == expectedInt
+                    && copied.nextLong(1_000_000_000_000L) == expectedLong
+                    && Double.compare(copied.nextDouble(), expectedDouble) == 0,
+                "copy must reproduce exact stream state");
+            check(second.nextInt(-5000, 5000) == expectedInt
+                    && second.nextLong(1_000_000_000_000L) == expectedLong
+                    && Double.compare(second.nextDouble(), expectedDouble) == 0,
+                "uninterrupted stream must match restored stream");
         }
     }
 

@@ -1,8 +1,10 @@
 package karmic.data;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import karmic.engine.EngineContracts.TalentRarity;
 import karmic.map.FloorMapGenerator;
 
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -13,6 +15,7 @@ public record VariablesConfig(
     Map<String, Integer> integerValues,
     Map<String, Double> decimalValues,
     Map<String, Integer> nodeCategoryWeights,
+    Map<String, Integer> talentRarityWeights,
     Map<String, JsonNode> deferredValues,
     Set<String> unresolvedKeys
 ) {
@@ -20,8 +23,19 @@ public record VariablesConfig(
         integerValues = Map.copyOf(integerValues);
         decimalValues = Map.copyOf(decimalValues);
         nodeCategoryWeights = Map.copyOf(nodeCategoryWeights);
+        talentRarityWeights = talentRarityWeights == null ? Map.of() : Map.copyOf(talentRarityWeights);
         deferredValues = Map.copyOf(deferredValues);
         unresolvedKeys = Set.copyOf(unresolvedKeys);
+    }
+
+    public VariablesConfig(
+        Map<String, Integer> integerValues,
+        Map<String, Double> decimalValues,
+        Map<String, Integer> nodeCategoryWeights,
+        Map<String, JsonNode> deferredValues,
+        Set<String> unresolvedKeys
+    ) {
+        this(integerValues, decimalValues, nodeCategoryWeights, Map.of(), deferredValues, unresolvedKeys);
     }
 
     public VariablesConfig(
@@ -30,7 +44,21 @@ public record VariablesConfig(
         Map<String, JsonNode> deferredValues,
         Set<String> unresolvedKeys
     ) {
-        this(integerValues, Map.of(), nodeCategoryWeights, deferredValues, unresolvedKeys);
+        this(integerValues, Map.of(), nodeCategoryWeights, Map.of(), deferredValues, unresolvedKeys);
+    }
+
+    public Map<TalentRarity, Integer> talentRarityWeightsByTier() {
+        EnumMap<TalentRarity, Integer> mapped = new EnumMap<>(TalentRarity.class);
+        for (TalentRarity rarity : TalentRarity.values()) {
+            Integer weight = talentRarityWeights.get(rarity.jsonKey());
+            if (weight == null) {
+                throw new IllegalStateException(
+                    "Configuration value is unresolved or missing: talent_rarity_weights." + rarity.jsonKey()
+                );
+            }
+            mapped.put(rarity, weight);
+        }
+        return Map.copyOf(mapped);
     }
 
     public int requireInt(String key) {

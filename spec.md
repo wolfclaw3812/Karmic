@@ -20,7 +20,8 @@ This specification defines the complete core game engine, combat resolution pipe
 
 ### External Data Files
 - `data/variables.json` — Game-wide numeric tuning constants and rules parameters (`"TODO"` placeholders for unspecified integer constants).
-- `data/talents.json` — Definitions of run-start Talents composed of registered `RunStartEffect` primitives.
+- `data/talents.json` — Definitions of run-start Talents composed of registered parameterized `RunStartEffect` primitives (schema in `data/schemas/talents.schema.json`).
+- `tools/talent-editor.html` — Local browser editor for `data/talents.json` and localized Talent names (`talent.<id>.name` via `tools/locale-editor.js`). Reads `tools/run-start-effects.js` (generated from `BuiltInRunStartEffects` when the engine compiles) and optionally loads `data/abilities.json` for `grant_ability_reward` autocomplete and validation.
 - `data/abilities.json` — Definitions of Active and Passive Abilities/Cards composed of registered `ImmediateEffect` and `LingeringEffect` primitives (with optional logical `icon` asset key).
 - `tools/ability-editor.html` — Local browser editor for ability JSON and localized names. It attempts to load `data/abilities.json` on startup. Open that file from the toolbar to enable direct saving where supported; otherwise, saving downloads a new copy. The lingering-effect and status-effect dropdowns read `tools/lingering-effects.js` and `tools/status-effects.js`, which are generated from the engine registries when the engine compiles. Tests check both catalogs against the registries. Effect IDs still need to be registered in the engine.
 - `HCI/EFFECTS.md` — Authoritative reference detailing all 17 combat lifecycle trigger events, owner-matching rules, event-relative targeting, inline hybrid lingering effects, per-effect bonus conditions, and built-in status/immediate effects.
@@ -110,6 +111,12 @@ All registries are populated strictly at **application initialization**:
     "encounter": 20,
     "recovery": 20
   },
+  "talent_rarity_weights": {
+    "common": 60,
+    "uncommon": 25,
+    "rare": 12,
+    "legendary": 3
+  },
   "base_talent_reroll_cost": "TODO",
   "base_root_reroll_cost": "TODO",
   "base_cultivation_points_per_node": "TODO",
@@ -135,9 +142,11 @@ All registries are populated strictly at **application initialization**:
 - **Validation & Parsing:**
   1. Resolve columns strictly by header name (never positional index).
   2. Skip the header row, empty/whitespace-only lines, and malformed/invalid lines.
-  3. Enforce global uniqueness of `reward_id` across all valid rows in all `.csv` pool files; invalid rows are skipped before duplicate checking.
-  4. When a reward quality (`Low`, `Medium`, `High`, `Exceptional`) is requested without a Realm, default to the player's current Realm.
-  5. Negative values are valid only where the field's meaning permits them (for example, elemental reward modifiers); otherwise the containing value or content entry is invalid.
+  3. Enforce per-file uniqueness of `reward_id` across valid rows within each `.csv` pool file (the same `reward_id` may appear in multiple pool files); invalid rows are skipped before duplicate checking.
+  4. A shared `data/pools/pool_backup.csv` using the same CSV header provides the always-valid backup pool across all Realms.
+  5. Non-ability rewards (such as extra Cultivation Points, run-permanent Maximum HP increases, and HP healing) are defined in `data/rewards.json` (schema in `data/schemas/rewards.schema.json`), validated at startup, and applied via `CatalogRewardClaimHandler`. CSV `reward_id` entries are cross-validated against loaded abilities and non-ability rewards during startup.
+  6. When a reward quality (`Low`, `Medium`, `High`, `Exceptional`) is requested without a Realm, default to the player's current Realm.
+  7. Negative values are valid only where the field's meaning permits them (for example, elemental reward modifiers); otherwise the containing value or content entry is invalid.
 
 ### 3.3 Configuration Parsing Warning Log
 - Before parsing any external game data at startup, create or truncate `logs/warnings.log` so it contains only diagnostics from the current launch.
@@ -149,8 +158,8 @@ All registries are populated strictly at **application initialization**:
 - For non-finite numeric values, use a field's explicit maximum when defined; otherwise use `Integer.MAX_VALUE` (`2^31 - 1`). Replace the value with that maximum and log the correction.
 
 ### 3.5 Initial Talent and Ability JSON Contracts
-- `talents.json` contains a `talents` array. Each initial Talent entry has a front-facing `name`, unique `id`, and `effects` array of registered effect IDs.
-- `abilities.json` contains an `abilities` array. Each initial Ability entry has a front-facing `name`, unique `id`, `cost`, `type` (`ACTIVE` or `PASSIVE`), `targetingRules` (defaults to `["SELF"]` when omitted or empty), and an `effects` array of effect invocations (`EffectInvocation[]`). Each entry in `effects` may be either a parameterized object `{ "id": "<registeredEffectId>", ...params }` (e.g., `{ "id": "attack", "amount": 3 }`, `{ "id": "apply_status", "statusId": "poison", "stacks": 2 }`) or a bare registered effect ID string shorthand (`"<registeredEffectId>"`) for parameterless effects. An optional non-empty `descriptionOverride` string may be provided to replace the auto-generated effect description when displayed.
+- `talents.json` contains a `talents` array (minimum 3 distinct valid Talents). Each Talent entry has a front-facing `name`, unique `id`, `rarity` (`"common"`, `"uncommon"`, `"rare"`, or `"legendary"`, defaulting to `"common"` if omitted), optional non-empty `descriptionOverride` (replacing the description auto-generated from its effects), and an `effects` array of `RunStartEffect` invocations. Each entry in `effects` may be either a parameterized object `{ "id": "<registeredEffectId>", ...params }` (validated at startup via `RunStartEffectDefinition.validateParams`) or a bare registered effect ID string shorthand (`"<registeredEffectId>"`) for parameterless effects. Built-in `RunStartEffect` primitives in `BuiltInRunStartEffects` are `add_max_hp`, `add_speed`, `add_spirit_root` (`element` + `amount`), `add_all_spirit_roots`, `add_highest_spirit_root`, `add_lowest_spirit_root` (all allowing non-zero positive or negative trade-off amounts), `add_cultivation_points` (`amount >= 1`), `add_passive_slots` (`amount >= 1`, capped at 4 max passive slots across Realms `1..5`), `add_passive_ability` (`abilityId`, automatically equipped into a free passive slot or queued as a starting reward if full), and `grant_ability_reward` (`abilityId`, queued as sequential standalone 1-choice `RewardOffering`s on the Floor 1 start node). The starter catalog defines `sturdy_constitution` (`+5` starting Max HP), `balanced_affinity` (`+1` to all Spirit Roots), and `early_insight` (`+1` starting Cultivation Point), all at `"common"` rarity.
+- `abilities.json` contains an `abilities` array. Each initial Ability entry has a front-facing `name`, unique `id`, `cost`, `type` (`ACTIVE` or `PASSIVE`), `targetingRules` (defaults to `["SELF"]` when omitted or empty), optional integer `realm`, optional `use_conditions` array (`"once_per_turn"`, `"once_per_combat"`, `"first_action_only"`; disallowed on `PASSIVE` abilities), and an `effects` array of effect invocations (`EffectInvocation[]`). Each entry in `effects` may be either a parameterized object `{ "id": "<registeredEffectId>", ...params }` (e.g., `{ "id": "attack", "amount": 3 }`, `{ "id": "apply_status", "statusId": "poison", "stacks": 2 }`) or a bare registered effect ID string shorthand (`"<registeredEffectId>"`) for parameterless effects. An optional non-empty `descriptionOverride` string may be provided to replace the auto-generated effect description when displayed.
 - An effect object may specify `"targeting": "SELF"`, `"ALL_ENEMIES"`, or `"ALL_ALLIES"` to override the ability's resolved targets for that effect. Omission, including string shorthand, inherits the ability's targets. The override applies to all ability effects, including passive abilities; it does not change ability target selection or require a second selected target. The ability's own targeting rules still apply even if every effect has an override. Group overrides use the living participants when the effect resolves, and `ALL_ALLIES` includes the actor. Invalid override values invalidate the ability and are logged.
 - For example, an enemy-targeted ability can use `"effects": [{"id":"attack","amount":3},{"id":"next_attack_damage","stacks":1,"targeting":"SELF"}]` to attack the selected enemy and grant the buff to its user.
 - **Per-Effect Extensible Bonus Conditions:** Top-level `bonusEffects` blocks are not supported. Instead, any standard effect invocation may specify an optional bonus condition group (`bonusConditions`: `{ "combinator": "OR" | "AND", "conditions": [...] }`). If omitted or empty, the effect always activates. Conditions use an extensible typed model; built-in previous-ability conditions are `ID_EQUALS`, `ID_CONTAINS`, `ID_NOT_EQUALS`, and `ID_NOT_CONTAINS` (case-sensitive against stable ability IDs, all evaluating to `false` when no previous Active Ability exists in the current combat). Top-level effects on `PASSIVE` abilities cannot have bonus conditions, whereas child immediate effects inside an inline hybrid lingering effect may have bonus conditions (even when that hybrid lingering effect is applied by a `PASSIVE` ability). Every supplied condition must be valid; values are trimmed when loaded, and invalid definitions are skipped and logged.
@@ -186,7 +195,17 @@ All registries are populated strictly at **application initialization**:
 - **Enemy encounters** include `spawns`: a list of enemy spawns, each specifying a `slot` and an `enemyID` (enemy template ID). Runtime combat `entityId` (used on `Participant` for turn tie-breaking and combat identity) is **not** authored in encounter JSON; it is assigned by the engine at combat start (see Section 4.4), distinct from `enemyID`.
 - **Non-combat encounters** replace `spawns` with a single `decision` (one decision per encounter):
   - `prompt`: decision prompt text.
-  - `options`: array of choices, each with `id`, `label`, `effects` (registered effect IDs), and optional choice-specific `outcomeDialogue` (using the same dialogue entry contract as `preDialogue`/`postDialogue`).
+  - `options`: array of choices, each with `id`, `label`, `effects` (registered effect IDs or parameterized effect objects), and optional choice-specific `outcomeDialogue` (using the same dialogue entry contract as `preDialogue`/`postDialogue`).
+  - Built-in parameterized option effects inside `effects`:
+    - `{ "id": "start_enemy_encounter", "enemyEncounterID": <positive int> }`: triggers a specific enemy encounter from the current floor's `enemy_encounters_floor<1-7>.json` pool (including `weight = 0` event-only entries).
+    - `{ "id": "start_enemy_encounter_pool", "pool": "current_floor" | "enemy_encounters_floor<1-7>.json" }`: rolls a weighted (`weight > 0`) enemy encounter from the current floor or a specified floor pool, preserving `(floor, id)` identity.
+    - `{ "id": "grant_reward", "rewardID": "<reward or ability ID>" }`: queues a 1-choice `AWAITING_REWARD_CLAIM` offering for that reward or ability (falling back to 1 choice from `pool_backup.csv` if `rewardID` is an already-owned Ability).
+    - `{ "id": "grant_reward_pool", "realm": "current" | <1-5>, "quality": "LOW" | "MEDIUM" | "HIGH" | "EXCEPTIONAL", "count": <positive int, default 3> }` or `{ "id": "grant_reward_pool", "pool": "<pool_file.csv>", "count": <positive int, default 3> }`: queues a weighted reward pool offering of up to `count` choices (normalizing `pool_backup.csv`, `pool_realm<1-5>_<tier>.csv`, and `pool_<name>.csv` references and falling back to `pool_backup.csv` when no unowned positive-weight candidates exist).
+  - **Single Combat Trigger & Effect Ordering Rules:**
+    - Each option may contain **at most one** combat trigger total (`start_enemy_encounter` or `start_enemy_encounter_pool`).
+    - Multiple reward effects on an option execute sequentially in `effects[]` order via a lazy reward queue (so claiming an Ability in an earlier offering updates owned-ability filtering before subsequent pools roll).
+    - When an option includes a combat trigger, reward effects listed **before** the combat trigger are claimed before combat begins; reward effects listed **after** the combat trigger are awarded **only on combat victory**, queued **in addition to** (immediately after) the standard `MEDIUM` post-combat reward offering.
+  - **Once-Per-Run Rule:** Every non-combat encounter (event) can occur at most once per run, scoped per floor pool file `(floor, id)`. An event is selected from the Floor's remaining non-occurred eligible events and marked as occurred only when the player actually enters an `Encounter` node, so unvisited `Encounter` nodes on skipped map branches never consume events.
 - Pool membership/weights and encounter definitions are conceptually separate so the same encounter can be reused across floors or bosses with different weights (the draft entries in `data/pools/enemy_encounters_floor1.json` and `data/pools/encounters_floor1.json` currently inline these fields while the final catalog split is finalized).
 
 ### 3.4 Core Entity Interfaces
@@ -275,7 +294,7 @@ export interface RealmSlotConfig {
    - Player may lock `0..4` roots before rerolling (reroll disabled if all 5 are locked).
    - Cost: `rootRerollCost = Math.floor(baseRootRerollCost * (1 + 0.5 * lockedRootCount))`.
 6. **Talent Rolling & Locking:**
-   - Roll 3 mutually distinct talents (sampled without replacement) from `talents.json`.
+   - Roll 3 mutually distinct talents (sampled without replacement) from `talents.json`, weighted by each Talent's rarity tier using `talent_rarity_weights` (`common`, `uncommon`, `rare`, `legendary`) from `variables.json` (each slot rolls an available positive-weight rarity tier proportional to its weight, then selects uniformly among remaining Talents of that tier, falling back to uniform selection if no positive-weight tiers remain).
    - The talent content pool is assumed to always contain at least 3 distinct valid talents.
    - Player may lock `0..2` talents before rerolling (reroll disabled if all 3 are locked). Unlocked slots are re-sampled without duplicating locked or newly rolled talents.
    - Cost: `talentRerollCost = baseTalentRerollCost * (2 ** lockedTalentCount)`.
@@ -289,6 +308,7 @@ export interface RealmSlotConfig {
    - Each intermediate node connects forward to `1..3` nodes in the next column; backward and same-column edges are forbidden.
    - Every node must be reachable from the starting node and must be able to reach the ending node. Every non-start node has at least one incoming edge, and every non-end node has at least one outgoing edge. The generator must produce a valid layout; if a generated layout cannot satisfy these rules, adjust the layout algorithmically.
    - Node categories (`Combat`, `Bounty`, `Encounter`, `Recovery`) are visible on map generation; exact node contents are generated with the Floor and revealed upon node entry.
+   - **Per-Floor Event Node Cap:** A Floor may not generate more `Encounter` (event) nodes than it has possible events (`weight > 0` and not yet occurred in the current run for that Floor; `0` when the Floor's event pool has no eligible entries). When initial weighted category sampling produces more `Encounter` nodes than that Floor's possible event count, the excess `Encounter` nodes are selected uniformly at random across the Floor and re-rolled using the remaining non-`Encounter` category weights.
    - Initial category weights are `20` for each category, configured in `variables.json`.
 2. **Node Resolution & Action Gating:**
    - Every completed node awards Cultivation Points and Karma Points (configured in `variables.json`); the matching Destiny Points are granted automatically.
@@ -303,7 +323,7 @@ export interface RealmSlotConfig {
    - `finalWeight = Math.max(0, base_drop_rate + sum(element_mod * SpiritRoot_element))`.
    - **Zero-Weight Fallback:** If every eligible reward in the pool has `finalWeight === 0`, use the always-valid backup reward pool.
    - Duplicates cannot appear in the same offering, and cards already owned by the player are excluded from offerings.
-   - High and Exceptional reward pool usage is intentionally unresolved; stop and ask before implementing it.
+   - Exceptional reward pools are offered on Realm Breakthrough (see below). High reward pool usage is intentionally unresolved; stop and ask before implementing it.
 4. **Spirit Roots, Cultivation & Breakthroughs:**
    - Spirit Roots clamp to `[0, 1024]` and immediately update subsequent Qi draws and reward weights.
    - Cultivation thresholds are cumulative; Cultivation Points never reset upon Breakthrough. At run end (regardless of Realm), total cumulative Cultivation converts to Karma Points using `Math.floor(Math.cbrt(totalCultivation))` (and grants matching 1:1 Destiny Points).
@@ -312,6 +332,7 @@ export interface RealmSlotConfig {
      2. Update HP: `newMaxHP = oldMaxHP * 2`, then `currentHP = Math.min(newMaxHP, currentHP + Math.floor(newMaxHP * 0.5))`.
      3. Update slot capacities per `RealmSlotConfig` (`[2/0, 4/1, 6/2, 8/3, 8/4]`).
      4. After the Breakthrough state changes are complete, trigger any active Breakthrough effects on the player.
+     5. Offer up to 3 choices (1-in-3) from the new Realm's `Exceptional` reward pool (same selection math and backup-pool fallback as node rewards). If a Breakthrough effect already opened a reward offering, this offering follows it. Further Breakthroughs are blocked until it is claimed or declined.
 5. **Ability Slot Management:**
    - The player may decline an ability offer; declined or otherwise unaccepted abilities are permanently discarded.
    - When accepting a new ability, the player may overwrite any existing ability of the matching type (Active or Passive), even if empty slots exist.
@@ -425,7 +446,7 @@ export interface RealmSlotConfig {
 2. **Enemy encounter pool contents and scaling:** The high-level contract is agreed (weighted encounter IDs with `weight = 0` permitted, `spawns` with `slot` + `enemyID`, optional `preDialogue`/`postDialogue` entries with `speakerID`, optional `speakerName`, and `text`, plus runtime combat `entityId` assignment separate from `slot`). Full pool contents, final catalog file split, defeat-vs-victory dialogue triggers, enemy definitions, and floor scaling rules remain deferred. we will discuss this further when it is time to implement, or if the user asks.
 3. **Encounter pool contents:** The high-level single-decision contract is agreed (weighted encounter IDs with `weight = 0` permitted, optional `preDialogue`/`postDialogue`, and a single `decision` with `prompt` and `options` containing `id`, `label`, `effects`, and optional `outcomeDialogue`). Full pool contents, selection weights, final catalog file split, and specific encounter rewards/effects remain deferred. we will discuss this further when it is time to implement, or if the user asks.
 4. **High and Exceptional rewards:** Their usage is undecided. we will discuss this further when it is time to implement, or if the user asks.
-5. **Backup reward pool:** The runtime selector accepts an injectable backup reward pool; its external file source, contents, and validation remain undecided. we will discuss this further when it is time to implement, or if the user asks.
+5. **Backup reward pool (Resolved):** Loaded from `data/pools/pool_backup.csv` (shared across all Realms using the standard pool CSV schema) and populated with always-valid non-ability rewards from `data/rewards.json`.
 6. **Cultivation-to-Karma conversion (Resolved):** Applied generally across all Realms at run end as `Math.floor(Math.cbrt(totalCultivation))` (cumulative total, rounded down, granting 1:1 Destiny Points).
 7. **Difficulty Modifier content:** The available modifiers and their exact difficulty and Karma-reward effects are undecided. we will discuss this further when it is time to implement, or if the user asks.
 8. **All-zero-Speed readiness (Resolved):** Whenever `threshold <= 0` (all active participants have `speed <= 0`), skip readiness checks and immediately end combat as a player loss.

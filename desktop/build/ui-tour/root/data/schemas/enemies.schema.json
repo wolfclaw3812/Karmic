@@ -1,0 +1,348 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://karmic.local/schemas/enemies.schema.json",
+  "title": "Karmic Enemy Templates",
+  "description": "Enemy template definitions referenced by enemyID in data/pools/enemy_encounters_floor*.json.",
+  "type": "object",
+  "required": ["enemies"],
+  "properties": {
+    "_TODO": {
+      "type": "string",
+      "description": "Optional author note."
+    },
+    "enemies": {
+      "type": "array",
+      "description": "List of enemy template definitions.",
+      "items": {
+        "$ref": "#/definitions/enemyTemplate"
+      }
+    }
+  },
+  "definitions": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "spiritRoots": {
+      "type": "object",
+      "description": "Five-element Wu Xing Spirit Root weights used for Qi draws. Missing elements default to 0.",
+      "additionalProperties": false,
+      "properties": {
+        "METAL": { "type": "integer", "minimum": 0 },
+        "WOOD": { "type": "integer", "minimum": 0 },
+        "WATER": { "type": "integer", "minimum": 0 },
+        "FIRE": { "type": "integer", "minimum": 0 },
+        "EARTH": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "statusCondition": {
+      "description": "Status requirement: either a status ID string (minStacks = 1) or an object with id and minStacks.",
+      "oneOf": [
+        { "$ref": "#/definitions/nonEmptyString" },
+        {
+          "type": "object",
+          "required": ["id"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/definitions/nonEmptyString" },
+            "minStacks": { "type": "integer", "minimum": 1, "default": 1 }
+          }
+        }
+      ]
+    },
+    "aiCondition": {
+      "type": "object",
+      "description": "Declarative condition block. All specified predicates must hold.",
+      "additionalProperties": false,
+      "properties": {
+        "selfHpPercentBelow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "True when actor HP percentage is strictly below this value."
+        },
+        "selfHpPercentAbove": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "True when actor HP percentage is strictly above this value."
+        },
+        "selfHasStatus": {
+          "$ref": "#/definitions/statusCondition",
+          "description": "True when actor has the status with at least minStacks."
+        },
+        "selfMissingStatus": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "True when actor does not currently have this status."
+        },
+        "selfHasNegativeStatus": {
+          "type": "boolean",
+          "description": "True/false check for whether actor has any NEGATIVE polarity status."
+        },
+        "selfBlockBelow": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "True when actor's current Block is strictly below this value."
+        },
+        "targetHpPercentBelow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "True when candidate target's HP percentage is strictly below this value."
+        },
+        "targetHasStatus": {
+          "$ref": "#/definitions/statusCondition",
+          "description": "True when candidate target has the status with at least minStacks."
+        },
+        "targetMissingStatus": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "True when candidate target does not currently have this status."
+        },
+        "targetHasBlock": {
+          "type": "boolean",
+          "description": "True/false check for whether candidate target has Block > 0."
+        },
+        "turnAtLeast": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "True when the enemy's own turn count (1-based) is >= this value."
+        },
+        "turnMultipleOf": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "True when the enemy's own turn count is a multiple of this value."
+        },
+        "livingAlliesAtLeast": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "True when living allies on the enemy's side (excluding self) >= this value."
+        },
+        "livingAlliesBelow": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "True when living allies on the enemy's side (excluding self) < this value."
+        },
+        "maxUsesPerTurn": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum number of times this rule may fire in a single turn."
+        },
+        "maxUsesPerCombat": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum number of times this rule may fire in an entire combat."
+        },
+        "cooldownTurns": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Minimum number of enemy turns between uses of this rule."
+        }
+      }
+    },
+    "selectionMode": {
+      "type": "string",
+      "enum": ["RANDOM", "PRIORITY", "WEIGHTED", "random", "priority", "weighted"],
+      "default": "RANDOM",
+      "description": "How candidate rules in this state are chosen: PRIORITY (first match), WEIGHTED (seeded weighted roll), or RANDOM."
+    },
+    "targetPolicy": {
+      "type": "string",
+      "enum": ["RANDOM", "PLAYER", "LOWEST_HP", "HIGHEST_HP", "SELF", "random", "player", "lowest_hp", "highest_hp", "self"],
+      "default": "RANDOM",
+      "description": "How targets are selected among legal target options."
+    },
+    "aiRule": {
+      "type": "object",
+      "description": "Single-ability rule or multi-card combo rule. Specify exactly one of 'ability' or 'combo'.",
+      "additionalProperties": false,
+      "oneOf": [
+        { "required": ["ability"] },
+        { "required": ["combo"] }
+      ],
+      "properties": {
+        "ability": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Single ACTIVE ability ID (must be in this enemy's activeAbilities)."
+        },
+        "combo": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/definitions/nonEmptyString" },
+          "description": "Ordered sequence of 2+ ACTIVE ability IDs to execute as a combo."
+        },
+        "when": {
+          "$ref": "#/definitions/aiCondition"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "Selection weight used when state mode is WEIGHTED."
+        },
+        "target": {
+          "$ref": "#/definitions/targetPolicy"
+        },
+        "requireFullQiUpfront": {
+          "type": "boolean",
+          "default": true,
+          "description": "For combos: if true, verifies combined Qi for all steps upfront and reserves needed elements. Set false for generator->spender combos."
+        },
+        "reserveQi": {
+          "type": "boolean",
+          "default": false,
+          "description": "In PRIORITY mode: if conditions pass and targets exist but Qi is insufficient, stop acting this turn to bank Qi instead of falling through."
+        },
+        "maxConsecutive": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum consecutive executions of this rule before another rule must be chosen."
+        }
+      }
+    },
+    "aiTransition": {
+      "type": "object",
+      "required": ["to"],
+      "additionalProperties": false,
+      "properties": {
+        "trigger": {
+          "type": "string",
+          "enum": ["TURN_START", "AFTER_ACTION", "TURN_END", "turn_start", "after_action", "turn_end"],
+          "description": "When to evaluate this transition (defaults to AFTER_ACTION if afterAbility is set, otherwise TURN_END)."
+        },
+        "afterAbility": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Optional ACTIVE ability ID that must have just executed for this transition to fire."
+        },
+        "when": {
+          "$ref": "#/definitions/aiCondition"
+        },
+        "to": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Target state name defined in ai.states."
+        }
+      }
+    },
+    "aiState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "$ref": "#/definitions/selectionMode" },
+        "rules": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/aiRule" }
+        },
+        "transitions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/aiTransition" }
+        }
+      }
+    },
+    "aiProfile": {
+      "type": "object",
+      "description": "Optional AI configuration. Leave empty ({}) for baseline random valid-ability selection, use single-state shorthand (mode + rules), or define a multi-state machine (initialState + states).",
+      "oneOf": [
+        {
+          "description": "Empty object for baseline random AI.",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        {
+          "description": "Multi-state machine.",
+          "required": ["states"],
+          "additionalProperties": false,
+          "properties": {
+            "initialState": {
+              "$ref": "#/definitions/nonEmptyString",
+              "description": "Starting state name (defaults to 'default' or first key in states)."
+            },
+            "states": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "$ref": "#/definitions/aiState"
+              }
+            }
+          }
+        },
+        {
+          "description": "Single-state shorthand.",
+          "additionalProperties": false,
+          "anyOf": [
+            { "required": ["mode"] },
+            { "required": ["rules"] }
+          ],
+          "properties": {
+            "mode": { "$ref": "#/definitions/selectionMode" },
+            "rules": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/aiRule" }
+            },
+            "transitions": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/aiTransition" }
+            }
+          }
+        }
+      ]
+    },
+    "enemyTemplate": {
+      "type": "object",
+      "required": ["id", "name", "maxHp", "speed", "baseQiDrawCount"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Unique positive enemy template ID referenced by enemyID in encounter pools."
+        },
+        "name": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Display name for the enemy."
+        },
+        "realm": {
+          "type": "integer",
+          "description": "Optional integer realm for the enemy."
+        },
+        "maxHp": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum (and starting) HP."
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Base Action Value speed."
+        },
+        "spiritRoots": {
+          "$ref": "#/definitions/spiritRoots"
+        },
+        "baseQiDrawCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of Qi units drawn at the start of each turn."
+        },
+        "activeAbilities": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/nonEmptyString" },
+          "description": "ACTIVE ability IDs from data/abilities.json."
+        },
+        "passiveAbilities": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/nonEmptyString" },
+          "description": "PASSIVE ability IDs from data/abilities.json."
+        },
+        "sprite": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Optional logical asset key for the enemy's combat sprite (TextureAtlas region or placeholder label)."
+        },
+        "portrait": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Optional logical asset key for the enemy's dialogue portrait (defaults to sprite when omitted)."
+        },
+        "ai": {
+          "$ref": "#/definitions/aiProfile"
+        }
+      }
+    }
+  }
+}

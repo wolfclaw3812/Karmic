@@ -45,7 +45,9 @@ public final class PreRunSetupSession {
         this.currentSpiritRoots = SpiritRootRoller.rollAll(
             random, config.minSpiritRoot(), config.maxSpiritRoot()
         );
-        this.currentTalents = TalentRoller.rollInitial(random, this.talentPool);
+        this.currentTalents = TalentRoller.rollInitial(
+            random, this.talentPool, config.talentRarityWeights()
+        );
     }
 
     public GameRandom random() {
@@ -97,7 +99,10 @@ public final class PreRunSetupSession {
     }
 
     public int currentRootRerollCost() {
-        return SpiritRootRoller.rerollCost(config.baseRootRerollCost(), lockedRoots.size());
+        int effectiveBaseCost = PreRunUpgradeEffects.effectiveBaseRootRerollCost(
+            config.baseRootRerollCost(), meta
+        );
+        return SpiritRootRoller.rerollCost(effectiveBaseCost, lockedRoots.size());
     }
 
     public Map<Element, Integer> rerollRoots() {
@@ -150,7 +155,10 @@ public final class PreRunSetupSession {
     }
 
     public int currentTalentRerollCost() {
-        return TalentRoller.rerollCost(config.baseTalentRerollCost(), lockedTalentSlots.size());
+        int effectiveBaseCost = PreRunUpgradeEffects.effectiveBaseTalentRerollCost(
+            config.baseTalentRerollCost(), meta
+        );
+        return TalentRoller.rerollCost(effectiveBaseCost, lockedTalentSlots.size());
     }
 
     public List<Talent> rerollTalents() {
@@ -162,7 +170,9 @@ public final class PreRunSetupSession {
         }
         int cost = currentTalentRerollCost();
         meta.spendKarma(cost);
-        currentTalents = TalentRoller.reroll(random, currentTalents, lockedTalentSlots, talentPool);
+        currentTalents = TalentRoller.reroll(
+            random, currentTalents, lockedTalentSlots, talentPool, config.talentRarityWeights()
+        );
         return currentTalents;
     }
 

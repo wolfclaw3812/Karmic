@@ -1,0 +1,1194 @@
+{
+  "_TODO": "Prototype Realm 1 enemy templates (<= 30 HP, <= 6 damage/turn) and their new enemy_r1_* abilities.",
+  "enemies": [
+    {
+      "id": 101,
+      "name": "Stray Wild Dog",
+      "realm": 1,
+      "maxHp": 16,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 1,
+      "activeAbilities": [
+        "enemy_r1_snapping_bite",
+        "enemy_r1_low_growl"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "WEIGHTED",
+            "rules": [
+              {
+                "ability": "enemy_r1_snapping_bite",
+                "weight": 3,
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_low_growl",
+                "weight": 1,
+                "when": {
+                  "targetMissingStatus": "weak"
+                },
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 102,
+      "name": "Village Desperado",
+      "realm": 1,
+      "maxHp": 24,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_shoddy_buckler",
+        "enemy_r1_club_swing",
+        "enemy_r1_wild_heave"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "combo": [
+                  "enemy_r1_shoddy_buckler",
+                  "enemy_r1_club_swing"
+                ],
+                "when": {
+                  "selfBlockBelow": 4
+                },
+                "target": "PLAYER",
+                "requireFullQiUpfront": true
+              },
+              {
+                "ability": "enemy_r1_wild_heave",
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_club_swing",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_club_swing",
+                "to": "done"
+              },
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_wild_heave",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 103,
+      "name": "Crag Shell Turtle",
+      "realm": 1,
+      "maxHp": 30,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 0,
+        "WATER": 0,
+        "FIRE": 1,
+        "EARTH": 4
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_shell_fortify",
+        "enemy_r1_pebble_ram"
+      ],
+      "passiveAbilities": [
+        "enemy_r1_passive_stone_hide"
+      ],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_shell_fortify",
+                "when": {
+                  "selfBlockBelow": 5,
+                  "maxUsesPerTurn": 1
+                },
+                "target": "SELF"
+              },
+              {
+                "ability": "enemy_r1_pebble_ram",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_pebble_ram",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 104,
+      "name": "Iron Needle Mantis",
+      "realm": 1,
+      "maxHp": 18,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 4,
+        "WOOD": 0,
+        "WATER": 1,
+        "FIRE": 0,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_hone_blades",
+        "enemy_r1_needle_slash"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "combo": [
+                  "enemy_r1_hone_blades",
+                  "enemy_r1_needle_slash"
+                ],
+                "target": "PLAYER",
+                "requireFullQiUpfront": true
+              },
+              {
+                "ability": "enemy_r1_needle_slash",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_needle_slash",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 105,
+      "name": "Mist Pond Toad",
+      "realm": 1,
+      "maxHp": 26,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 4,
+        "FIRE": 0,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_mist_soak",
+        "enemy_r1_dew_spit",
+        "enemy_r1_tongue_lash"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_mist_soak",
+                "when": {
+                  "selfHpPercentBelow": 65,
+                  "cooldownTurns": 2
+                },
+                "target": "SELF"
+              },
+              {
+                "ability": "enemy_r1_dew_spit",
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_tongue_lash",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 106,
+      "name": "Bramble Vine Imp",
+      "realm": 1,
+      "maxHp": 22,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 4,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 0
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_sap_mend",
+        "enemy_r1_thorn_flurry",
+        "enemy_r1_twig_jab"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_sap_mend",
+                "when": {
+                  "selfHpPercentBelow": 55,
+                  "cooldownTurns": 2
+                },
+                "target": "SELF"
+              },
+              {
+                "ability": "enemy_r1_thorn_flurry",
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_twig_jab",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 107,
+      "name": "Ember Wisp",
+      "realm": 1,
+      "maxHp": 15,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 1,
+        "WATER": 0,
+        "FIRE": 4,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_cinder_leech",
+        "enemy_r1_spark_flick"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_cinder_leech",
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_spark_flick",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 108,
+      "name": "Outer-Sect Sword Novice",
+      "realm": 1,
+      "maxHp": 25,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 1,
+      "activeAbilities": [
+        "enemy_r1_sheathed_stance",
+        "enemy_r1_novice_draw_cut"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "stance",
+        "states": {
+          "stance": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_sheathed_stance",
+                "target": "SELF"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_sheathed_stance",
+                "to": "rest_before_strike"
+              }
+            ]
+          },
+          "rest_before_strike": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "strike"
+              }
+            ]
+          },
+          "strike": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_novice_draw_cut",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_novice_draw_cut",
+                "to": "rest_before_stance"
+              }
+            ]
+          },
+          "rest_before_stance": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "stance"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 109,
+      "name": "Scarred Pit Brawler",
+      "realm": 1,
+      "maxHp": 28,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 1,
+      "activeAbilities": [
+        "enemy_r1_reckless_charge",
+        "enemy_r1_bruiser_guard"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_reckless_charge",
+                "when": {
+                  "selfHpPercentAbove": 35
+                },
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_bruiser_guard",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 110,
+      "name": "Swamp Venom Centipede",
+      "realm": 1,
+      "maxHp": 20,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 0,
+        "WOOD": 2,
+        "WATER": 2,
+        "FIRE": 0,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_venom_nip",
+        "enemy_r1_chitin_curl",
+        "enemy_r1_mandible_snap"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_venom_nip",
+                "when": {
+                  "targetMissingStatus": "poison"
+                },
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_chitin_curl",
+                "when": {
+                  "selfBlockBelow": 4,
+                  "cooldownTurns": 2
+                },
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_mandible_snap",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 111,
+      "name": "Wayward Crossbow Scout",
+      "realm": 1,
+      "maxHp": 18,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 1,
+      "activeAbilities": [
+        "enemy_r1_wind_crossbow",
+        "enemy_r1_piercing_bolt"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "reload",
+        "states": {
+          "reload": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_wind_crossbow",
+                "target": "SELF"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_wind_crossbow",
+                "to": "rest_before_fire"
+              }
+            ]
+          },
+          "rest_before_fire": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "fire"
+              }
+            ]
+          },
+          "fire": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_piercing_bolt",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "afterAbility": "enemy_r1_piercing_bolt",
+                "to": "rest_before_reload"
+              }
+            ]
+          },
+          "rest_before_reload": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "reload"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 112,
+      "name": "Roadside Talisman Acolyte",
+      "realm": 1,
+      "maxHp": 22,
+      "speed": 10,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "enemy_r1_hex_talisman",
+        "enemy_r1_ward_talisman",
+        "enemy_r1_spark_charm"
+      ],
+      "passiveAbilities": [],
+      "ai": {
+        "initialState": "ready",
+        "states": {
+          "ready": {
+            "mode": "PRIORITY",
+            "rules": [
+              {
+                "ability": "enemy_r1_hex_talisman",
+                "when": {
+                  "targetMissingStatus": "vulnerable"
+                },
+                "target": "PLAYER"
+              },
+              {
+                "ability": "enemy_r1_ward_talisman",
+                "when": {
+                  "selfBlockBelow": 4,
+                  "cooldownTurns": 2
+                },
+                "target": "SELF"
+              },
+              {
+                "ability": "enemy_r1_spark_charm",
+                "target": "PLAYER"
+              }
+            ],
+            "transitions": [
+              {
+                "trigger": "AFTER_ACTION",
+                "to": "done"
+              }
+            ]
+          },
+          "done": {
+            "mode": "PRIORITY",
+            "rules": [],
+            "transitions": [
+              {
+                "trigger": "TURN_START",
+                "to": "ready"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "abilities": [
+    {
+      "id": "enemy_r1_snapping_bite",
+      "name": "Snapping Bite",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_low_growl",
+      "name": "Low Growl",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "defend", "amount": 3, "targeting": "SELF" },
+        { "id": "apply_status", "statusId": "weak", "stacks": 1 }
+      ]
+    },
+    {
+      "id": "enemy_r1_shoddy_buckler",
+      "name": "Shoddy Buckler",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "defend", "amount": 5 }
+      ]
+    },
+    {
+      "id": "enemy_r1_club_swing",
+      "name": "Club Swing",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_wild_heave",
+      "name": "Wild Heave",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 2 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 6 }
+      ]
+    },
+    {
+      "id": "enemy_r1_passive_stone_hide",
+      "name": "Stone Hide",
+      "type": "PASSIVE",
+      "realm": 1,
+      "cost": [],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "defend", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_shell_fortify",
+      "name": "Shell Fortify",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ELEMENT", "amount": 1, "element": "earth" }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "defend", "amount": 7 }
+      ]
+    },
+    {
+      "id": "enemy_r1_pebble_ram",
+      "name": "Pebble Ram",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 3 },
+        {
+          "id": "attack",
+          "amount": 3,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              { "type": "SELF_HAS_MORE_BLOCK_THAN_TARGET" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "enemy_r1_hone_blades",
+      "name": "Hone Blades",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ELEMENT", "amount": 1, "element": "metal" }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "defend", "amount": 3 },
+        { "id": "apply_lingering", "lingeringId": "sharpness", "stacks": 2 }
+      ]
+    },
+    {
+      "id": "enemy_r1_needle_slash",
+      "name": "Needle Slash",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_mist_soak",
+      "name": "Mist Soak",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ELEMENT", "amount": 1, "element": "water" }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "direct_hp", "amount": 5 },
+        { "id": "defend", "amount": 3 }
+      ]
+    },
+    {
+      "id": "enemy_r1_dew_spit",
+      "name": "Dew Spit",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ELEMENT", "amount": 1, "element": "water" }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 4 },
+        { "id": "direct_hp", "amount": 2, "targeting": "SELF" }
+      ]
+    },
+    {
+      "id": "enemy_r1_tongue_lash",
+      "name": "Tongue Lash",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_sap_mend",
+      "name": "Sap Mend",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ELEMENT", "amount": 1, "element": "wood" }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "direct_hp", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_thorn_flurry",
+      "name": "Thorn Flurry",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ELEMENT", "amount": 1, "element": "wood" }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 2 },
+        { "id": "attack", "amount": 2 },
+        { "id": "attack", "amount": 2 }
+      ]
+    },
+    {
+      "id": "enemy_r1_twig_jab",
+      "name": "Twig Jab",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 2 },
+        { "id": "attack", "amount": 2 }
+      ]
+    },
+    {
+      "id": "enemy_r1_cinder_leech",
+      "name": "Cinder Leech",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ELEMENT", "amount": 1, "element": "fire" }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 3 },
+        { "id": "direct_hp", "amount": -2 }
+      ]
+    },
+    {
+      "id": "enemy_r1_spark_flick",
+      "name": "Spark Flick",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_sheathed_stance",
+      "name": "Sheathed Stance",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "apply_lingering", "lingeringId": "next_attack_damage", "stacks": 3 },
+        { "id": "defend", "amount": 5 }
+      ]
+    },
+    {
+      "id": "enemy_r1_novice_draw_cut",
+      "name": "Novice Draw Cut",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 3 }
+      ]
+    },
+    {
+      "id": "enemy_r1_reckless_charge",
+      "name": "Reckless Charge",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "direct_hp", "amount": -2, "targeting": "SELF" },
+        { "id": "attack", "amount": 6 }
+      ]
+    },
+    {
+      "id": "enemy_r1_bruiser_guard",
+      "name": "Bruiser Guard",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "defend", "amount": 4, "targeting": "SELF" },
+        { "id": "attack", "amount": 3 }
+      ]
+    },
+    {
+      "id": "enemy_r1_venom_nip",
+      "name": "Venom Nip",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 3 },
+        { "id": "apply_status", "statusId": "poison", "stacks": 2 }
+      ]
+    },
+    {
+      "id": "enemy_r1_chitin_curl",
+      "name": "Chitin Curl",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "defend", "amount": 6, "targeting": "SELF" },
+        { "id": "apply_status", "statusId": "weak", "stacks": 1 }
+      ]
+    },
+    {
+      "id": "enemy_r1_mandible_snap",
+      "name": "Mandible Snap",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 4 }
+      ]
+    },
+    {
+      "id": "enemy_r1_wind_crossbow",
+      "name": "Wind Crossbow",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "apply_lingering", "lingeringId": "pierce", "stacks": 1 },
+        { "id": "defend", "amount": 3 }
+      ]
+    },
+    {
+      "id": "enemy_r1_piercing_bolt",
+      "name": "Piercing Bolt",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "attack", "amount": 5 }
+      ]
+    },
+    {
+      "id": "enemy_r1_hex_talisman",
+      "name": "Hex Talisman",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "apply_status", "statusId": "vulnerable", "stacks": 1 },
+        { "id": "effect_damage", "amount": 3 }
+      ]
+    },
+    {
+      "id": "enemy_r1_ward_talisman",
+      "name": "Ward Talisman",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["SELF"],
+      "effects": [
+        { "id": "defend", "amount": 6 }
+      ]
+    },
+    {
+      "id": "enemy_r1_spark_charm",
+      "name": "Spark Charm",
+      "type": "ACTIVE",
+      "realm": 1,
+      "cost": [
+        { "kind": "ANY", "amount": 1 }
+      ],
+      "targetingRules": ["TARGET_ENEMY"],
+      "effects": [
+        { "id": "effect_damage", "amount": 4 }
+      ]
+    }
+  ]
+}

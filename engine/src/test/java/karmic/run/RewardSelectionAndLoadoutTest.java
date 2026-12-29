@@ -202,6 +202,78 @@ final class RewardSelectionAndLoadoutTest {
         assertEquals(List.of(a1, a2), loadout.activeAbilities());
     }
 
+    @Test
+    void catalogRewardClaimHandlerAppliesCultivationRunMaxHpAndHealing() {
+        var cultivationReward = new karmic.engine.EngineContracts.NonAbilityReward(
+            "cultivation_small", "Cultivation", "",
+            List.of(karmic.engine.EngineContracts.NonAbilityRewardEffect.addCultivation(4))
+        );
+        var maxHpReward = new karmic.engine.EngineContracts.NonAbilityReward(
+            "max_hp_small", "Max HP", "",
+            List.of(karmic.engine.EngineContracts.NonAbilityRewardEffect.increaseMaxHp(15))
+        );
+        var healReward = new karmic.engine.EngineContracts.NonAbilityReward(
+            "heal_combo", "Heal", "",
+            List.of(
+                karmic.engine.EngineContracts.NonAbilityRewardEffect.healHp(10),
+                karmic.engine.EngineContracts.NonAbilityRewardEffect.healHpPercent(0.25)
+            )
+        );
+        CatalogRewardClaimHandler handler = new CatalogRewardClaimHandler(
+            List.of(cultivationReward, maxHpReward, healReward)
+        );
+
+        var meta = new karmic.meta.MetaProgressionState(new karmic.meta.UpgradeTree(List.of()));
+        var preRun = new karmic.meta.InitializedRunState(
+            42L,
+            RealmProgression.realmForLevel(1),
+            20,
+            50,
+            20.0,
+            Map.of(Element.METAL, 0, Element.WOOD, 0, Element.WATER, 0, Element.FIRE, 0, Element.EARTH, 0),
+            0,
+            List.of(),
+            List.of(),
+            Set.of(),
+            List.of(),
+            List.of(),
+            List.of()
+        );
+        var runConfig = new RunConfig(
+            1,
+            karmic.map.FloorMapGenerator.MapConfig.standard(),
+            Map.of(
+                karmic.engine.EngineContracts.NodeCategory.COMBAT, 25,
+                karmic.engine.EngineContracts.NodeCategory.BOUNTY, 25,
+                karmic.engine.EngineContracts.NodeCategory.ENCOUNTER, 25,
+                karmic.engine.EngineContracts.NodeCategory.RECOVERY, 25
+            ),
+            1, 1, 5, 0,
+            List.of(9, 21, 36, 55)
+        );
+        RunSession session = new RunSession(
+            "run-1", preRun, meta, new GameRandom(42L), runConfig,
+            RewardPoolCatalog.builder().build(), Map.of(),
+            NodeContentGenerator.deferredPlaceholder(), RecoveryHealModifier.identity(),
+            handler, List.of()
+        );
+
+        handler.onClaimNonAbilityReward(session, new Reward("cultivation_small", 10.0, ZERO_MODS));
+        assertEquals(4, session.cultivationPoints());
+
+        handler.onClaimNonAbilityReward(session, new Reward("max_hp_small", 10.0, ZERO_MODS));
+        assertEquals(65, session.maxHp());
+        assertEquals(35, session.currentHp());
+
+        // +10 flat + floor(65 * 0.25) = +26 -> 61 / 65
+        handler.onClaimNonAbilityReward(session, new Reward("heal_combo", 10.0, ZERO_MODS));
+        assertEquals(61, session.currentHp());
+
+        // Subsequent heal clamps at maxHp.
+        handler.onClaimNonAbilityReward(session, new Reward("heal_combo", 10.0, ZERO_MODS));
+        assertEquals(65, session.currentHp());
+    }
+
     private static Ability active(String id) {
         return Ability.withEffectIds(id, id, AbilityType.ACTIVE, List.of(karmic.engine.EngineContracts.QiCostTerm.any(1)), Set.of(TargetingRule.TARGET_ENEMY), List.of("e1"));
     }

@@ -1,0 +1,1 @@
+window.KarmicRunStartEffects = ["add_all_spirit_roots","add_cultivation_points","add_highest_spirit_root","add_lowest_spirit_root","add_max_hp","add_passive_ability","add_passive_slots","add_speed","add_spirit_root","grant_ability_reward"];

@@ -1,0 +1,274 @@
+{
+  "_TODO": "Define the Floor 1 non-combat encounter pool.",
+  "entries": [
+    {
+      "id": 1,
+      "name": "Encounter 1",
+      "weight": 0,
+      "preDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "This is a test non-combat encounter."
+        }
+      ],
+      "decision": {
+        "prompt": "What do you do?",
+        "options": [
+          {
+            "id": 1,
+            "label": "Option 1",
+            "effects": [],
+            "outcomeDialogue": [
+              {
+                "speakerID": 0,
+                "speakerName": "Player",
+                "text": "You chose Option 1."
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "label": "Option 2",
+            "effects": [],
+            "outcomeDialogue": [
+              {
+                "speakerID": 0,
+                "speakerName": "Player",
+                "text": "You chose Option 2."
+              }
+            ]
+          }
+        ]
+      },
+      "postDialogue": [
+        {
+          "speakerID": 0,
+          "speakerName": "Player",
+          "text": "You continue on your way."
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Path to the Sky",
+      "weight": 10,
+      "preDialogue": [
+        {
+          "speakerID": null,
+          "text": "As you complete your daily cultivation routines, you suddenly see a vision. A path to the sky, promising glory, and all you must do is walk. "
+        },
+        {
+          "speakerID": null,
+          "text": "You know it is a lie. Ascension is not so simple. "
+        }
+      ],
+      "decision": {
+        "prompt": "Your heart stands strong. ",
+        "options": [
+          {
+            "id": 1,
+            "label": "Reject it",
+            "effects": [
+              {
+                "id": "grant_reward_pool",
+                "realm": "current",
+                "quality": "MEDIUM",
+                "count": 3
+              }
+            ],
+            "outcomeDialogue": []
+          }
+        ]
+      },
+      "postDialogue": [
+        {
+          "speakerID": null,
+          "text": "The vision fades, but a fragment of a revelation remains within you. "
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Robbery",
+      "weight": 10,
+      "preDialogue": [
+        {
+          "speakerID": 7,
+          "speakerName": "Bandit",
+          "text": "You! Don't move!"
+        },
+        {
+          "speakerID": 7,
+          "speakerName": "Bandit",
+          "text": "Hand over everything you've got!"
+        }
+      ],
+      "decision": {
+        "prompt": "No self-respecting cultivator would ever give in to such a demand. ",
+        "options": [
+          {
+            "id": 1,
+            "label": "Preposterous. ",
+            "effects": [
+              {
+                "id": "start_enemy_encounter",
+                "enemyEncounterID": 4
+              }
+            ],
+            "outcomeDialogue": [
+              {
+                "speakerID": 0,
+                "text": "Come and take it. "
+              }
+            ]
+          }
+        ]
+      },
+      "postDialogue": []
+    },
+    {
+      "id": 4,
+      "name": "The Beginning",
+      "weight": 9999999,
+      "preDialogue": [
+        {
+          "speakerID": null,
+          "text": "There are many paths to ascension. Many would like to choose which one. "
+        }
+      ],
+      "decision": {
+        "prompt": "Unfortunately, you don't pick what talents you're born with. ",
+        "options": [
+          {
+            "id": 1,
+            "label": "Fortunately, you couldn't have picked better yourself. ",
+            "effects": [
+              {
+                "id": "grant_reward_pool",
+                "pool": "pool_backup.csv",
+                "count": 3
+              }
+            ],
+            "outcomeDialogue": []
+          },
+          {
+            "id": 2,
+            "label": "Fortunately, some things don't need innate talent.",
+            "effects": [
+              {
+                "id": "grant_reward_pool",
+                "pool": "pool_backup.csv",
+                "count": 3
+              }
+            ],
+            "outcomeDialogue": []
+          }
+        ]
+      },
+      "postDialogue": [
+        {
+          "speakerID": 0,
+          "text": "Let us begin."
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Opportunity",
+      "weight": 10,
+      "preDialogue": [
+        {
+          "speakerID": null,
+          "text": "An area nearby seems to be "
+        }
+      ],
+      "decision": {
+        "prompt": "What do you do?",
+        "options": [
+          {
+            "id": 1,
+            "label": "Fight",
+            "effects": [
+              {
+                "id": "start_enemy_encounter_pool",
+                "pool": "current_floor"
+              },
+              {
+                "id": "grant_reward_pool",
+                "realm": "current",
+                "quality": "HIGH",
+                "count": 3
+              }
+            ],
+            "outcomeDialogue": []
+          },
+          {
+            "id": 2,
+            "label": "Option 2",
+            "effects": [],
+            "outcomeDialogue": []
+          }
+        ]
+      },
+      "postDialogue": []
+    },
+    {
+      "id": 6,
+      "name": "Trampling",
+      "weight": 1,
+      "preDialogue": [
+        {
+          "speakerID": null,
+          "text": "Flight is tricky business. It takes fine qi control to pull off correctly, and you are still quite inexperienced. Perhaps it was inevitable. "
+        },
+        {
+          "speakerID": 3,
+          "text": "Hey! My crops!"
+        },
+        {
+          "speakerID": 3,
+          "text": "I'm gonna kill you! "
+        }
+      ],
+      "decision": {
+        "prompt": "Hm. A death threat from a mortal. ",
+        "options": [
+          {
+            "id": 1,
+            "label": "Only fair to respond in kind. ",
+            "effects": [
+              {
+                "id": "start_enemy_encounter",
+                "enemyEncounterID": 4
+              }
+            ],
+            "outcomeDialogue": [
+              {
+                "speakerID": null,
+                "text": "There's something wrong with the hoe in the farmer's hand. "
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "label": "Seriously? Attitude with a mere mortal? ",
+            "effects": [
+              {
+                "id": "start_enemy_encounter",
+                "enemyEncounterID": 1
+              }
+            ],
+            "outcomeDialogue": [
+              {
+                "speakerID": null,
+                "text": "This will hurt a bit, but he won't be hurt. "
+              }
+            ]
+          }
+        ]
+      },
+      "postDialogue": []
+    }
+  ]
+}

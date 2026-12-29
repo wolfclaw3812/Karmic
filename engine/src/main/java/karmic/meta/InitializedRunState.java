@@ -21,6 +21,7 @@ public record InitializedRunState(
     Set<String> activeDifficultyModifierIds,
     List<String> activeAbilityIds,
     List<String> passiveAbilityIds,
+    List<String> startingRewardIds,
     List<String> initializationOrder
 ) {
     public InitializedRunState {
@@ -30,7 +31,41 @@ public record InitializedRunState(
         activeDifficultyModifierIds = Set.copyOf(activeDifficultyModifierIds);
         activeAbilityIds = List.copyOf(activeAbilityIds);
         passiveAbilityIds = List.copyOf(passiveAbilityIds);
+        startingRewardIds = startingRewardIds == null ? List.of() : List.copyOf(startingRewardIds);
         initializationOrder = List.copyOf(initializationOrder);
+    }
+
+    public InitializedRunState(
+        long seed,
+        Realm realm,
+        int currentHp,
+        int maxHp,
+        double speed,
+        Map<Element, Integer> spiritRoots,
+        int cultivationPoints,
+        List<Talent> activeTalents,
+        List<PermanentUpgradeNode> activeUpgrades,
+        Set<String> activeDifficultyModifierIds,
+        List<String> activeAbilityIds,
+        List<String> passiveAbilityIds,
+        List<String> initializationOrder
+    ) {
+        this(
+            seed,
+            realm,
+            currentHp,
+            maxHp,
+            speed,
+            spiritRoots,
+            cultivationPoints,
+            activeTalents,
+            activeUpgrades,
+            activeDifficultyModifierIds,
+            activeAbilityIds,
+            passiveAbilityIds,
+            List.of(),
+            initializationOrder
+        );
     }
 
     public InProgressRunRecord toInProgressRunRecord(String runId) {

@@ -26,7 +26,9 @@ public final class CombatEvents {
     public static final String ON_DAMAGE_TAKEN = "ON_DAMAGE_TAKEN";
     public static final String ON_DAMAGE_TAKEN_BLOCK = "ON_DAMAGE_TAKEN_BLOCK";
     public static final String ON_HEALED = "ON_HEALED";
+    public static final String ON_HP_DRAINED = "ON_HP_DRAINED";
     public static final String ON_BLOCK_GAINED = "ON_BLOCK_GAINED";
+    public static final String ON_BLOCK_LOST = "ON_BLOCK_LOST";
     public static final String ON_STATUS_APPLIED = "ON_STATUS_APPLIED";
     public static final String ON_QI_GAINED = "ON_QI_GAINED";
     public static final String ON_QI_DRAWN = "ON_QI_DRAWN";
@@ -45,7 +47,9 @@ public final class CombatEvents {
         ON_DAMAGE_TAKEN,
         ON_DAMAGE_TAKEN_BLOCK,
         ON_HEALED,
+        ON_HP_DRAINED,
         ON_BLOCK_GAINED,
+        ON_BLOCK_LOST,
         ON_STATUS_APPLIED,
         ON_QI_GAINED,
         ON_QI_DRAWN,
@@ -156,7 +160,15 @@ public final class CombatEvents {
         int actualHealed
     ) {}
 
+    public record HpDrainedPayload(
+        int sourceEntityId,
+        int targetEntityId,
+        int amount
+    ) {}
+
     public record BlockGainedPayload(int targetEntityId, int amount) {}
+
+    public record BlockLostPayload(int targetEntityId, int amount) {}
 
     public record StatusAppliedPayload(
         int sourceEntityId,
@@ -196,4 +208,32 @@ public final class CombatEvents {
     }
 
     public record ParticipantDefeatedPayload(int defeatedEntityId, int killerEntityId) {}
+
+    public static int payloadAmount(Object payload) {
+        if (payload instanceof DamagePayload d) {
+            return d.amount();
+        }
+        if (payload instanceof HealPayload h) {
+            return h.attemptedAmount();
+        }
+        if (payload instanceof HpDrainedPayload hp) {
+            return hp.amount();
+        }
+        if (payload instanceof BlockGainedPayload b) {
+            return b.amount();
+        }
+        if (payload instanceof BlockLostPayload b) {
+            return b.amount();
+        }
+        if (payload instanceof StatusAppliedPayload s) {
+            return s.addedStacks();
+        }
+        if (payload instanceof QiGainedPayload q) {
+            return q.actualAdded();
+        }
+        if (payload instanceof QiDrawnPayload q) {
+            return q.drawSequence().size();
+        }
+        return 0;
+    }
 }

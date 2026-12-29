@@ -10,6 +10,7 @@ dependencies {
 def compileEngine = tasks.named('compileJava')
 def lingeringCatalog = rootProject.file('tools/lingering-effects.js')
 def statusCatalog = rootProject.file('tools/status-effects.js')
+def runStartCatalog = rootProject.file('tools/run-start-effects.js')
 
 tasks.register('generateLingeringEffectCatalog', JavaExec) {
     dependsOn compileEngine
@@ -31,14 +32,26 @@ tasks.register('generateStatusEffectCatalog', JavaExec) {
     onlyIf { compileEngine.get().state.failure == null }
 }
 
+tasks.register('generateRunStartEffectCatalog', JavaExec) {
+    dependsOn compileEngine
+    classpath = files(compileEngine.flatMap { it.destinationDirectory }, configurations.runtimeClasspath)
+    mainClass = 'karmic.meta.RunStartEffectCatalog'
+    args runStartCatalog.absolutePath
+    inputs.files(compileEngine.flatMap { it.destinationDirectory })
+    outputs.file(runStartCatalog)
+    onlyIf { compileEngine.get().state.failure == null }
+}
+
 compileEngine.configure {
     finalizedBy tasks.named('generateLingeringEffectCatalog')
     finalizedBy tasks.named('generateStatusEffectCatalog')
+    finalizedBy tasks.named('generateRunStartEffectCatalog')
 }
 
 tasks.named('test') {
     dependsOn tasks.named('generateLingeringEffectCatalog')
     dependsOn tasks.named('generateStatusEffectCatalog')
+    dependsOn tasks.named('generateRunStartEffectCatalog')
 }
 
 tasks.register('verifyMapGenerator', JavaExec) {

@@ -1,6 +1,6 @@
 # Implementation Plan: Card-Based Roguelite Core Engine & libGDX Frontend
 
-This roadmap turns the requirements in [spec.md](./spec.md) into an incremental, testable core engine (Phases 1–4 and Phase 6), with a lightweight multi-module Gradle & libGDX setup step in Phase 5, localization foundations in Phase 7, a dedicated graphical frontend phase using **libGDX (Java, LWJGL3 desktop)** in Phase 8, and final end-to-end integration and validation in Phase 9. Authored narrative content and advanced enemy decision-making remain out of scope.
+This roadmap turns the requirements in [spec.md](./spec.md) into an incremental, testable core engine (Phases 1–4 and Phase 6), with a lightweight multi-module Gradle & libGDX setup step in Phase 5, localization foundations in Phase 7, a pre-GUI vertical-slice integration and content/test stabilization pass in Phase 7.5, a dedicated graphical frontend prototype using **libGDX (Java, LWJGL3 desktop)** in Phase 8, frontend polish and packaging in Phase 9, and final end-to-end integration and validation in Phase 10. Authored narrative content and advanced enemy decision-making remain out of scope.
 
 **Pause-and-ask rule:** Items marked as intentionally unresolved in [spec.md](./spec.md) or [QUESTION.md](./QUESTION.md) are implementation gates. Before implementing one, stop, alert the user with the specific decision needed, and wait. Do not invent defaults or proceed with the affected behavior. Deferred items are marked: “we will discuss this further when it is time to implement, or if the user asks.”
 
@@ -96,20 +96,44 @@ This roadmap turns the requirements in [spec.md](./spec.md) into an incremental,
 
 **Exit:** Player-visible text can be resolved independently of gameplay IDs, with English fallback and diagnostics for missing text; the frontend can build on these foundations.
 
-## Phase 8 — Build the libGDX graphical frontend (Desktop)
+## Phase 7.5 — Wire vertical-slice integration and stabilize content/tests
 
-- [ ] Build the 2D rendering, asset, and VFX foundation: fixed virtual resolution (`1920×1080` via `ExtendViewport`/`FitViewport`), `gdx-freetype` (or MSDF) crisp fonts, central `AssetManager` with strict OpenGL resource `.dispose()` management, `SpriteBatch`, TextureAtlases, custom GLSL shaders (e.g., ink-wash / scroll / elemental aura styling), particle emitters (5-element Wu Xing Qi and hit effects), smooth tweening, floating combat numbers, and audio hooks.
-- [ ] Integrate the localization service into player-visible UI and dialogue, add persistent language selection, and ensure layouts and fonts accommodate supported languages and text expansion.
-- [ ] Implement a reusable placeholder graphic renderer for unauthored icons, sprites, and backgrounds: a white box displaying the graphic's name as text, designed for drop-in replacement once final TextureAtlas art is added.
-- [ ] Set up disciplined Scene2D `Stage` / `InputMultiplexer` modal input isolation (so Reward, Breakthrough, Dialogue, Tooltip, and Pause overlays block clicks to the map/arena underneath) plus animation speed controls (1× / 2× / Fast Mode) and click-to-skip dialogue.
-- [ ] Implement Title, Settings, Meta-Progression & Pre-Run Setup screens: Title Screen with a **"Continue Run"** entry point wired to `InProgressRunRecord`, persistent `settings.json` (windowed/fullscreen, resolution, audio volume, animation speed) stored alongside save data, zoomable/pannable prerequisite Upgrade Tree (`ShapeDrawer` + Scene2D), Karma/Destiny HUD, Difficulty Modifier toggles, 100-run + favorited Run History viewer, and Wu Xing Spirit Root + Talent roll/lock UI.
-- [ ] Implement Out-of-Combat Run screens: 8-column Floor DAG map with curved/ink paths and node category icons, persistent Realm/HP/Cultivation/Breakthrough/Loadout HUD, visual-novel dialogue overlay (`speakerID` portraits, `speakerName`, typewriter text), non-combat decision UI, and Reward / Breakthrough modals (including matching-type ability slot overwrite selection).
-- [ ] Implement the Combat Arena screen: player + up to 10 enemy slots, Action Value turn-order timeline, 5-element Qi pool and draw animations, fixed Active/Passive ability trays, targeting highlights, status icons with rich tooltips, and step-by-step animation playback driven by Phase 6 presentation events.
+- [x] Add a valid starter `data/talents.json` catalog with at least three distinct Talents and registered `RunStartEffect` definitions so `EngineDataBootstrap`, `PreRunSetupSession`, and `PreRunInitializer` can roll and start runs without missing-file startup warnings; pause and confirm starter Talent designs/effects with the user before authoring if not already specified.
+- [x] Extend `EngineDataBootstrap` (and `KarmicDesktopApp` bootstrap definitions) to load `data/enemies.json`, per-Floor `data/pools/enemy_encounters_floor*.json` pools, `Localization`, `PreRunUpgradeEffects`, and `BuiltInCombatDifficultyEffects`, and replace `NodeContentGenerator.deferredPlaceholder()` on `COMBAT` nodes with weighted floor enemy-encounter selection and `CombatSession` handoff (with graceful fallback/gating while Floors 2–7 remain unauthored).
+- [x] Align `NonCombatEncounterModels.EncounterEffect` and `NonCombatEncounterPoolLoader` with the parameterized option effects authored in `tools/event-editor.html` (including `grant_reward_pool` with `pool`/`realm`/`quality`/`count`, specific reward grants, and `start_enemy_encounter_pool`), and add a runtime resolver that executes a chosen `EncounterOption`'s effects into an `EncounterResolution`.
+- [x] Implement two-way in-progress run persistence (`RunSession` restoration from `InProgressRunRecord`, including deterministic RNG/map progression and extra run state such as revealed nodes, discarded rewards, occurred encounters, and Spirit growth) so `SaveDataStore` snapshots can power the Title Screen **"Continue Run"** flow.
+- [x] Fix data and test drift across the repository: update broken ability references in `data/enemies.json` (`"double_2_attack"` → `"basic_2_double_attack"`, `"basic_fire"`/`"basic_wood"`/`"basic_metal"`/`"basic_water"` → `"<element>_1_basic"`), update `"add_health"` → `"add_max_hp"` and allow empty `effects` on capstone upgrade nodes (`"ascension"`) in `data/upgrades.json`, reconcile drifted `:engine:test`, `:engine:verifyDataLoading`, and `tools/event-editor.test.js` assertions with the updated `data/` files, and split multi-system tests so each test covers one system at a time.
+- [ ] Add a headless end-to-end Floor 1 vertical-slice smoke test covering Pre-Run Setup, node resolution, combat, non-combat encounters, rewards, and save/restore.
+
+**Exit:** All Java and JS test suites pass cleanly against live `data/` files, `EngineDataBootstrap` loads without missing-file warnings, and a seeded Floor 1 vertical-slice run (including save/restore) executes end-to-end headlessly so Phase 8 UI screens can bind directly to live engine sessions.
+
+## Phase 8 — Build the libGDX graphical frontend prototype (Desktop)
+
+**Prototype status (white-box, per `ui design.md`):** every screen below is playable end-to-end with labeled placeholder boxes on a dark theme, bound to live engine sessions. English + Chinese catalogs ship in `data/localization/`. Art, animation, audio, and packaging work moved to Phase 10. `gradle :desktop:uiTour` writes a screenshot walkthrough to `desktop/build/ui-tour/`.
+
+- [X] Build the prototype rendering foundation: fixed `1920×1080` virtual resolution via `FitViewport`, incremental `gdx-freetype` CJK-capable fonts, a programmatic white-box Scene2D skin, and floating combat numbers / turn banners scaled by the animation-speed setting.
+- [X] Integrate the localization service into player-visible UI and dialogue, add persistent language selection, and ensure layouts and fonts accommodate supported languages and text expansion.
+- [X] Implement a reusable placeholder graphic renderer for unauthored icons, sprites, and backgrounds: a white box displaying the graphic's name as text, designed for drop-in replacement once final TextureAtlas art is added.
+- [X] Set up disciplined Scene2D `Stage` / `InputMultiplexer` modal input isolation (so Reward, Breakthrough, Dialogue, Tooltip, and Pause overlays block clicks to the map/arena underneath) plus animation speed controls (1× / 2× / Fast Mode) and click-to-skip dialogue.
+- [X] Implement prototype Title, Settings, Meta-Progression & Pre-Run Setup screens: Title Screen with a **"Continue Run"** entry point wired to `InProgressRunRecord`, persistent `settings.json` (window mode, resolution, volume sliders, animation speed, text speed, skip-all dialogue, language) stored alongside save data, a bottom-up one-screen Upgrade Tree with detail panel and Full Refund, Destiny display, Difficulty Modifier toggles, a 100-run + favorited Run History viewer with event timeline, and Wu Xing Spirit Root pentagon + Talent roll/lock UI.
+- [X] Implement prototype Out-of-Combat Run screens: pannable left-to-right Floor DAG map with text-labeled nodes and reachability outlines, persistent Realm/HP/Info top bar, Cultivation/Breakthrough HUD, drag-to-reorder Loadout panel, visual-novel dialogue overlay (`speakerID` portraits, `speakerName`, instant text), Slay-the-Spire-style non-combat decision UI with outcome summary, and Reward / Breakthrough modals (including matching-type ability slot overwrite selection and hide/peek).
+- [X] Implement the prototype Combat Arena screen: player + up to 10 enemy slots, Action Value turn-order timeline, 5-element Qi pool with auto-picked selected-Qi tray, fixed Active (2×4) / Passive (2×2) ability trays, targeting highlights with damage preview, status icons with keyword tooltips, live ability numbers, right-click inspect, keyboard shortcuts, and instant result application driven by Phase 6 presentation events.
+
+**Exit:** The full game loop is playable in the white-box libGDX desktop client with zero rendering dependencies leaking into the headless core engine.
+
+## Phase 9 — Polish and package the libGDX frontend
+
+Art style, colors, fonts, and animation direction are deferred in `ui design.md`; ask the user about them before starting this phase.
+
+- [ ] Build the final 2D asset and VFX foundation: central `AssetManager` with strict OpenGL resource `.dispose()` management, TextureAtlases replacing placeholder boxes, custom GLSL shaders (e.g., ink-wash / scroll / elemental aura styling), particle emitters (5-element Wu Xing Qi and hit effects), smooth tweening, bundled final fonts (e.g., `assets/fonts/ui.ttf`, or MSDF), and audio hooks wired to the existing volume settings.
+- [ ] Polish meta screens: zoomable/pannable prerequisite Upgrade Tree (`ShapeDrawer` + Scene2D) if still wanted, and final art for Title, Settings, Pre-Run, Run History, and Run Summary.
+- [ ] Polish Out-of-Combat Run screens: curved/ink map paths and node category icons, typewriter dialogue text honoring the text-speed setting (first click finishes the line), portraits, and event illustrations.
+- [ ] Polish the Combat Arena: Qi draw animations and step-by-step animation playback of Phase 6 presentation events (attacks, hits, status application), combatant sprites, and status icons.
 - [ ] Set up standalone desktop packaging (e.g., `jpackage` or Construo) producing a self-contained zipped folder with a native `.exe`, bundled JRE (no system Java required), and loose external `data/` files next to the `.exe`. Ensure save files and `logs/warnings.log` resolve to a writable location (next to the `.exe` or `%APPDATA%\Karmic`) rather than assuming a Gradle working directory, and document that unsigned `.exe` builds may show a Windows SmartScreen prompt unless code-signed.
 
-**Exit:** The full game loop is playable in a polished, animated libGDX desktop client with zero rendering dependencies leaking into the headless core engine.
+**Exit:** The full game loop is playable in a polished, animated, self-contained libGDX desktop client.
 
-## Phase 9 — Integrate, validate, and document
+## Phase 10 — Integrate, validate, and document
 
 - [ ] Connect pre-run setup, map progression, node rewards, Breakthroughs, loadouts, and combat into one run lifecycle.
 - [ ] Cover every acceptance criterion in `spec.md`, including exact math, scheduling, turn ordering, persistence/history, reroll weighting/costs, backup rewards when defined, warning logging, and Breakthrough HP/slot updates.

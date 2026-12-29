@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://karmic.local/schemas/upgrades.schema.json",
+  "title": "Karmic Permanent Upgrade Tree",
+  "description": "Permanent Destiny Point upgrade nodes forming the meta-progression prerequisite DAG.",
+  "type": "object",
+  "required": ["upgrades"],
+  "properties": {
+    "upgrades": {
+      "type": "array",
+      "description": "List of permanent upgrade nodes in the Destiny Point upgrade tree.",
+      "items": {
+        "$ref": "#/definitions/upgradeNode"
+      }
+    },
+    "difficultyModifiers": {
+      "type": "array",
+      "description": "Optional 0-cost Difficulty Modifiers permanently unlocked once all Destiny Point upgrade tree nodes are owned (spec 4.2.3).",
+      "items": {
+        "$ref": "#/definitions/difficultyModifierNode"
+      }
+    }
+  },
+  "definitions": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "element": {
+      "type": "string",
+      "enum": ["METAL", "WOOD", "WATER", "FIRE", "EARTH"]
+    },
+    "upgradeEffect": {
+      "description": "Either a bare registered upgrade effect ID string or a parameterized effect object.",
+      "oneOf": [
+        { "$ref": "#/definitions/nonEmptyString" },
+        {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": { "$ref": "#/definitions/nonEmptyString" },
+            "amount": { "type": "number" },
+            "percent": { "type": "number" },
+            "element": { "$ref": "#/definitions/element" },
+            "abilityId": { "$ref": "#/definitions/nonEmptyString" }
+          }
+        }
+      ]
+    },
+    "upgradeNode": {
+      "type": "object",
+      "required": ["id", "name", "cost", "effects"],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Unique identifier for the upgrade node."
+        },
+        "name": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Display name for the upgrade node."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional player-facing description of what the upgrade grants."
+        },
+        "cost": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Destiny Point cost to unlock this node."
+        },
+        "prerequisites": {
+          "type": "array",
+          "description": "IDs of upgrade nodes that must be owned before purchasing this node.",
+          "items": { "$ref": "#/definitions/nonEmptyString" },
+          "default": []
+        },
+        "effects": {
+          "type": "array",
+          "description": "Pre-run upgrade effects executed when this node is owned (may be empty for capstone/unlock nodes).",
+          "items": { "$ref": "#/definitions/upgradeEffect" }
+        }
+      }
+    },
+    "difficultyModifierNode": {
+      "type": "object",
+      "required": ["id", "name", "cost", "effects"],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Unique identifier for the difficulty modifier."
+        },
+        "name": {
+          "$ref": "#/definitions/nonEmptyString",
+          "description": "Display name for the difficulty modifier."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional player-facing description of the difficulty modifier."
+        },
+        "cost": {
+          "type": "integer",
+          "const": 0,
+          "description": "Difficulty modifiers are always 0-cost."
+        },
+        "effects": {
+          "type": "array",
+          "description": "Modifier effects applied when active (may be empty while placeholder).",
+          "items": { "$ref": "#/definitions/upgradeEffect" }
+        }
+      }
+    }
+  }
+}

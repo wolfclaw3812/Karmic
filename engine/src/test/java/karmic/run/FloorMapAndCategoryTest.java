@@ -56,19 +56,22 @@ final class FloorMapAndCategoryTest {
     }
 
     @Test
-    void honorsConfiguredCategoryWeightsIncludingVariablesJson(@TempDir Path tempDir) throws Exception {
+    void categoryWeightsFromVariablesReadsConfiguredWeightsFromVariablesJson(@TempDir Path tempDir) throws Exception {
         WarningLog warningLog = new WarningLog(tempDir.resolve("warnings.log"));
         VariablesConfig variables = new VariablesLoader(warningLog)
             .load(Path.of("data", "variables.json"));
 
         Map<NodeCategory, Integer> fromVars = FloorMapGenerator.categoryWeightsFromVariables(variables);
         assertEquals(Map.of(
-            NodeCategory.COMBAT, 20,
+            NodeCategory.COMBAT, 50,
             NodeCategory.BOUNTY, 20,
-            NodeCategory.ENCOUNTER, 20,
+            NodeCategory.ENCOUNTER, 25,
             NodeCategory.RECOVERY, 20
         ), fromVars);
+    }
 
+    @Test
+    void honorsConfiguredCategoryWeightsDuringMapGeneration() {
         Map<NodeCategory, Integer> onlyRecovery = Map.of(
             NodeCategory.COMBAT, 0,
             NodeCategory.BOUNTY, 0,

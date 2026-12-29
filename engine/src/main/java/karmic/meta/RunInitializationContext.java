@@ -3,6 +3,7 @@ package karmic.meta;
 import karmic.engine.EngineContracts.Element;
 import karmic.engine.EngineContracts.Realm;
 import karmic.engine.GameRandom;
+import karmic.run.RealmProgression;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,6 +23,7 @@ public final class RunInitializationContext {
     private int cultivationPoints;
     private final List<String> activeAbilityIds = new ArrayList<>();
     private final List<String> passiveAbilityIds = new ArrayList<>();
+    private final List<String> startingRewardIds = new ArrayList<>();
     private final List<String> executionLog = new ArrayList<>();
 
     public RunInitializationContext(
@@ -92,6 +94,10 @@ public final class RunInitializationContext {
         return List.copyOf(passiveAbilityIds);
     }
 
+    public List<String> startingRewardIds() {
+        return List.copyOf(startingRewardIds);
+    }
+
     public List<String> executionLog() {
         return List.copyOf(executionLog);
     }
@@ -145,6 +151,14 @@ public final class RunInitializationContext {
         activeAbilityIds.add(abilityId);
     }
 
+    public void addPassiveSlots(int delta) {
+        if (delta < 1) {
+            throw new IllegalArgumentException("passive slot delta must be at least 1");
+        }
+        int updatedPassiveSlots = Math.min(RealmProgression.MAX_PASSIVE_SLOTS, realm.passiveSlots() + delta);
+        realm = new Realm(realm.level(), realm.activeSlots(), updatedPassiveSlots);
+    }
+
     public void addPassiveAbility(String abilityId) {
         if (abilityId == null || abilityId.isBlank()) {
             throw new IllegalArgumentException("abilityId must not be blank");
@@ -153,6 +167,13 @@ public final class RunInitializationContext {
             throw new IllegalStateException("No free passive ability slots available");
         }
         passiveAbilityIds.add(abilityId);
+    }
+
+    public void queueStartingReward(String rewardId) {
+        if (rewardId == null || rewardId.isBlank()) {
+            throw new IllegalArgumentException("rewardId must not be blank");
+        }
+        startingRewardIds.add(rewardId.trim());
     }
 
     void recordStep(String step) {

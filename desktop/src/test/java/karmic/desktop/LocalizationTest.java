@@ -125,7 +125,7 @@ class LocalizationTest {
     void localizesRealContentWithoutMutatingGameplayModels() throws IOException {
         write("en.json", "{}");
         write("fr.json", """
-            {"enemy.1.name":"Malchanceux", "ability.basic_attack.name":"Attaque simple"}
+            {"enemy.1.name":"Malchanceux", "ability.basic_1_attack.name":"Attaque simple"}
             """);
         WarningLog warnings = warnings();
         EffectRegistries registries = new EffectRegistries();
@@ -134,7 +134,7 @@ class LocalizationTest {
             .loadAbilities(Path.of("data", "abilities.json"), registries.ability()).validEntries();
         var enemy = new EnemyTemplateLoader(warnings)
             .loadEnemies(Path.of("data", "enemies.json"), abilities).validEntries().get(0);
-        var ability = abilities.stream().filter(item -> item.id().equals("basic_attack")).findFirst().orElseThrow();
+        var ability = abilities.stream().filter(item -> item.id().equals("basic_1_attack")).findFirst().orElseThrow();
         Localization texts = Localization.load(directory, Locale.FRENCH,
             Localization.contentNames(List.of(enemy), abilities, List.of()), warnings);
 
@@ -142,7 +142,7 @@ class LocalizationTest {
         assertEquals("Attaque simple", texts.text(Localization.abilityNameKey(ability.id())));
         assertEquals(1, enemy.enemyId());
         assertEquals("Unlucky Fool", enemy.name());
-        assertEquals("basic_attack", ability.id());
+        assertEquals("basic_1_attack", ability.id());
         assertEquals("Basic Attack", ability.name());
         assertEquals(20, enemy.maxHp());
     }

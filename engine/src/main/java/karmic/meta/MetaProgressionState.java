@@ -73,6 +73,10 @@ public final class MetaProgressionState {
                         "Cannot have active difficulty modifiers while difficulty modifiers are locked"
                     );
                 }
+                if (!upgradeTree.difficultyModifiers().isEmpty()
+                    && upgradeTree.findDifficultyModifier(modifierId).isEmpty()) {
+                    throw new IllegalArgumentException("Unknown difficulty modifier ID: " + modifierId);
+                }
                 this.activeDifficultyModifierIds.add(modifierId);
             }
         }
@@ -135,6 +139,34 @@ public final class MetaProgressionState {
         }
         karmaPoints = Math.addExact(karmaPoints, amount);
         destinyPoints = Math.addExact(destinyPoints, amount);
+    }
+
+    /** Developer-mode helper: sets Karma Points directly without altering Destiny Points. */
+    public void devSetKarmaPoints(int amount) {
+        if (amount < 0) {
+            throw new IllegalArgumentException("Karma Points must be non-negative");
+        }
+        karmaPoints = amount;
+    }
+
+    /** Developer-mode helper: adjusts Karma Points by {@code delta}, clamped to {@code [0, Integer.MAX_VALUE]}. */
+    public void devAddKarmaPoints(int delta) {
+        long updated = (long) karmaPoints + delta;
+        karmaPoints = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, updated));
+    }
+
+    /** Developer-mode helper: sets Destiny Points directly without altering Karma Points. */
+    public void devSetDestinyPoints(int amount) {
+        if (amount < 0) {
+            throw new IllegalArgumentException("Destiny Points must be non-negative");
+        }
+        destinyPoints = amount;
+    }
+
+    /** Developer-mode helper: adjusts Destiny Points by {@code delta}, clamped to {@code [0, Integer.MAX_VALUE]}. */
+    public void devAddDestinyPoints(int delta) {
+        long updated = (long) destinyPoints + delta;
+        destinyPoints = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, updated));
     }
 
     public boolean canAffordKarma(int cost) {
@@ -238,6 +270,10 @@ public final class MetaProgressionState {
                 throw new IllegalStateException(
                     "Difficulty modifiers are locked until all upgrade tree nodes have been unlocked"
                 );
+            }
+            if (!upgradeTree.difficultyModifiers().isEmpty()
+                && upgradeTree.findDifficultyModifier(modifierId).isEmpty()) {
+                throw new IllegalArgumentException("Unknown difficulty modifier ID: " + modifierId);
             }
             activeDifficultyModifierIds.add(modifierId);
         } else {

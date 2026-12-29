@@ -11,6 +11,8 @@ import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.WarningLog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import karmic.run.RewardPoolCatalog;
+import karmic.run.RewardQuality;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,24 +23,48 @@ import java.util.Set;
 
 public final class DataLoadingTest {
     public static void main(String[] args) throws IOException {
-        variablesLoaderReadsResolvedAndTodoValues();
+        variablesLoaderReadsProjectVariablesJson();
+        variablesLoaderTracksTodoValuesAsUnresolved();
         variablesLoaderRejectsInvalidCriticalConfiguration();
         variablesLoaderClampsNonFiniteValuesAndLogsCorrection();
         bootstrapResetsLogAndInitializesRegistriesBeforeContent();
-        contentLoaderSkipsInvalidEntriesAndChecksEffectIds();
-        new DataLoadingTest().contentLoaderDefaultsMissingOrEmptyTargetingRulesToSelf();
+        talentLoaderSkipsInvalidEntriesAndChecksEffectIds();
+        abilityLoaderSkipsInvalidEntriesAndChecksEffectIds();
+        DataLoadingTest instance = new DataLoadingTest();
+        instance.contentLoaderDefaultsMissingOrEmptyTargetingRulesToSelf();
+        instance.abilityConstructorDefaultsNullOrEmptyTargetingRulesToSelf();
         rewardLoaderUsesHeadersAndChecksDuplicatesAfterValidation();
+        rewardLoaderIndexesPoolsByRealmAndQuality();
         effectRegistryCanOnlyBeInitializedOnce();
     }
 
-    private static void variablesLoaderReadsResolvedAndTodoValues() throws IOException {
+    private static void variablesLoaderReadsProjectVariablesJson() throws IOException {
         Path directory = Files.createTempDirectory("karmic-variables");
         try {
             WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
             VariablesConfig config = new VariablesLoader(log).load(Path.of("data", "variables.json"));
             check(config.requireInt("total_floors") == 7, "critical variable values must be typed");
-            check(config.nodeCategoryWeights().get("combat") == 20,
-                "node category weights must be available to the engine");
+            check(config.nodeCategoryWeights().equals(Map.of(
+                "combat", 50,
+                "bounty", 20,
+                "encounter", 25,
+                "recovery", 20
+            )), "node category weights must match data/variables.json");
+            check(config.unresolvedKeys().isEmpty(),
+                "resolved project variables.json must have no unresolved keys");
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    private static void variablesLoaderTracksTodoValuesAsUnresolved() throws IOException {
+        Path directory = Files.createTempDirectory("karmic-todo-variables");
+        try {
+            Path file = directory.resolve("variables.json");
+            String source = Files.readString(Path.of("data", "variables.json"));
+            Files.writeString(file, source.replace("\"min_spirit_root\": 0", "\"min_spirit_root\": \"TODO\""));
+            WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+            VariablesConfig config = new VariablesLoader(log).load(file);
             check(config.unresolvedKeys().contains("min_spirit_root"),
                 "intentional TODO values must remain unresolved");
             check(config.findInt("min_spirit_root").isEmpty(),
@@ -87,7 +113,9 @@ public final class DataLoadingTest {
         try {
             Path data = Files.createDirectories(directory.resolve("data"));
             Files.createDirectories(data.resolve("pools"));
+            Path localization = Files.createDirectories(data.resolve("localization"));
             Files.copy(Path.of("data", "variables.json"), data.resolve("variables.json"));
+            Files.writeString(localization.resolve("en.json"), "{}");
             Path warningPath = Files.createDirectories(directory.resolve("logs")).resolve("warnings.log");
             Files.writeString(warningPath, "previous launch");
 
@@ -106,17 +134,42 @@ public final class DataLoadingTest {
         }
     }
 
-    private static void contentLoaderSkipsInvalidEntriesAndChecksEffectIds() throws IOException {
-        Path directory = Files.createTempDirectory("karmic-content");
+    private static void talentLoaderSkipsInvalidEntriesAndChecksEffectIds() throws IOException {
+        Path directory = Files.createTempDirectory("karmic-talents");
         try {
-            Path file = directory.resolve("content.json");
+            Path file = directory.resolve("talents.json");
             Files.writeString(file, """
                 {
                   "talents": [
                     {"id":"rooted","name":"Rooted","effects":["start"],"futureField":true},
                     {"id":"broken","name":"Broken","effects":["unknown"]},
                     {"id":"rooted","name":"Duplicate","effects":["start"]}
-                  ],
+                  ]
+                }
+                """);
+
+            WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+            ContentLoader loader = new ContentLoader(log);
+            EffectRegistry<StubEffect> runStart = new EffectRegistry<>();
+            runStart.initialize(List.of(new StubEffect("start")));
+
+            ContentLoadResult<Talent> talents = loader.loadTalents(file, runStart);
+            check(talents.validEntries().size() == 1, "only valid Talents should be loaded");
+            check(talents.invalidEntries().size() == 2,
+                "unknown effect references and duplicate valid IDs should be collected");
+            check(Files.readString(log.path()).contains("unknown effect ID: unknown"),
+                "unknown Talent effect references must be logged");
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    private static void abilityLoaderSkipsInvalidEntriesAndChecksEffectIds() throws IOException {
+        Path directory = Files.createTempDirectory("karmic-abilities");
+        try {
+            Path file = directory.resolve("abilities.json");
+            Files.writeString(file, """
+                {
                   "abilities": [
                     {"id":"strike","name":"Strike","type":"ACTIVE",
                      "cost":[{"kind":"ELEMENT","element":"fire","amount":1},{"kind":"ANY","amount":1}],
@@ -138,16 +191,10 @@ public final class DataLoadingTest {
 
             WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
             ContentLoader loader = new ContentLoader(log);
-            EffectRegistry<StubEffect> runStart = new EffectRegistry<>();
-            runStart.initialize(List.of(new StubEffect("start")));
             EffectRegistry<StubEffect> abilityEffects = new EffectRegistry<>();
             abilityEffects.initialize(List.of(new StubEffect("attack")));
 
-            ContentLoadResult<Talent> talents = loader.loadTalents(file, runStart);
             ContentLoadResult<Ability> abilities = loader.loadAbilities(file, abilityEffects);
-            check(talents.validEntries().size() == 1, "only valid Talents should be loaded");
-            check(talents.invalidEntries().size() == 2,
-                "unknown effect references and duplicate valid IDs should be collected");
             check(abilities.validEntries().size() == 2 && abilities.invalidEntries().size() == 3,
                 "unknown effects, invalid passive costs, and invalid cost terms should be collected and skipped");
             check(abilities.validEntries().get(0).cost().size() == 2
@@ -292,21 +339,13 @@ public final class DataLoadingTest {
     }
 
     @Test
-    void loadsAndValidatesIntegerRealmOnAbilitiesAndEnemies(@TempDir Path directory) throws IOException {
+    void loadsAndValidatesIntegerRealmOnAbilities(@TempDir Path directory) throws IOException {
         Path abilitiesFile = directory.resolve("abilities.json");
         Files.writeString(abilitiesFile, """
             {"abilities":[
               {"id":"a1","name":"A1","type":"ACTIVE","cost":[],"realm":3,"effects":["attack"]},
               {"id":"a2","name":"A2","type":"ACTIVE","cost":[],"effects":["attack"]},
               {"id":"a_bad","name":"ABad","type":"ACTIVE","cost":[],"realm":1.5,"effects":["attack"]}
-            ]}
-            """);
-        Path enemiesFile = directory.resolve("enemies.json");
-        Files.writeString(enemiesFile, """
-            {"enemies":[
-              {"id":1,"name":"E1","realm":2,"maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]},
-              {"id":2,"name":"E2","maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]},
-              {"id":3,"name":"EBad","realm":"two","maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]}
             ]}
             """);
         WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
@@ -317,11 +356,53 @@ public final class DataLoadingTest {
                 && Integer.valueOf(3).equals(abilities.validEntries().get(0).realm())
                 && abilities.validEntries().get(1).realm() == null,
             "ability realm must parse as optional integer and reject non-integers");
-        var enemies = new karmic.combat.EnemyTemplateLoader(log).loadEnemies(enemiesFile, abilities.validEntries());
+    }
+
+    @Test
+    void loadsAndValidatesIntegerRealmOnEnemies(@TempDir Path directory) throws IOException {
+        Ability a1 = Ability.withEffectIds("a1", "A1", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of("attack"));
+        Path enemiesFile = directory.resolve("enemies.json");
+        Files.writeString(enemiesFile, """
+            {"enemies":[
+              {"id":1,"name":"E1","realm":2,"maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]},
+              {"id":2,"name":"E2","maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]},
+              {"id":3,"name":"EBad","realm":"two","maxHp":20,"speed":10,"baseQiDrawCount":2,"spiritRoots":{},"activeAbilities":["a1"],"passiveAbilities":[]}
+            ]}
+            """);
+        WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+        var enemies = new karmic.combat.EnemyTemplateLoader(log).loadEnemies(enemiesFile, List.of(a1));
         check(enemies.validEntries().size() == 2 && enemies.invalidEntries().size() == 1
                 && Integer.valueOf(2).equals(enemies.validEntries().get(0).realm())
                 && enemies.validEntries().get(1).realm() == null,
             "enemy realm must parse as optional integer and reject non-integers");
+    }
+
+    @Test
+    void loadsAndValidatesUseConditionsOnAbilities(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("abilities.json");
+        Files.writeString(file, """
+            {"abilities":[
+              {"id":"opt","name":"Once Turn","type":"ACTIVE","cost":[],"use_conditions":["once_per_turn","first_action_only"],"effects":["attack"]},
+              {"id":"opc","name":"Once Combat","type":"ACTIVE","cost":[],"use_conditions":["once_per_combat"],"effects":["attack"]},
+              {"id":"none","name":"None","type":"ACTIVE","cost":[],"effects":["attack"]},
+              {"id":"bad_cond","name":"Bad Cond","type":"ACTIVE","cost":[],"use_conditions":["twice_per_turn"],"effects":["attack"]},
+              {"id":"passive_cond","name":"Passive Cond","type":"PASSIVE","cost":[],"use_conditions":["once_per_turn"],"effects":["attack"]}
+            ]}
+            """);
+        WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+        EffectRegistry<StubEffect> registry = new EffectRegistry<>();
+        registry.initialize(List.of(new StubEffect("attack")));
+        ContentLoadResult<Ability> result = new ContentLoader(log).loadAbilities(file, registry);
+        check(result.validEntries().size() == 3 && result.invalidEntries().size() == 2,
+            "only valid ACTIVE use_conditions should load");
+        check(result.validEntries().get(0).useConditions().equals(Set.of(
+                EngineContracts.UseCondition.ONCE_PER_TURN,
+                EngineContracts.UseCondition.FIRST_ACTION_ONLY)),
+            "use_conditions must be parsed into UseCondition set");
+        check(result.validEntries().get(1).useConditions().equals(Set.of(EngineContracts.UseCondition.ONCE_PER_COMBAT)),
+            "once_per_combat must parse");
+        check(result.validEntries().get(2).useConditions().isEmpty(),
+            "omitted use_conditions must default to empty set");
     }
 
     @Test
@@ -351,20 +432,23 @@ public final class DataLoadingTest {
                 "empty targetingRules must default to SELF");
             check(abilities.validEntries().get(1).targetingRules().equals(Set.of(TargetingRule.SELF)),
                 "omitted targetingRules must default to SELF");
-
-            Ability constructedNull = Ability.withEffectIds(
-                "null-rules", "Null Rules", AbilityType.ACTIVE, List.of(), null, List.of("defend")
-            );
-            Ability constructedEmpty = Ability.withEffectIds(
-                "empty-set-rules", "Empty Set Rules", AbilityType.ACTIVE, List.of(), Set.of(), List.of("defend")
-            );
-            check(constructedNull.targetingRules().equals(Set.of(TargetingRule.SELF)),
-                "Ability constructor must default null targetingRules to SELF");
-            check(constructedEmpty.targetingRules().equals(Set.of(TargetingRule.SELF)),
-                "Ability constructor must default empty targetingRules to SELF");
         } finally {
             deleteTree(directory);
         }
+    }
+
+    @Test
+    void abilityConstructorDefaultsNullOrEmptyTargetingRulesToSelf() {
+        Ability constructedNull = Ability.withEffectIds(
+            "null-rules", "Null Rules", AbilityType.ACTIVE, List.of(), null, List.of("defend")
+        );
+        Ability constructedEmpty = Ability.withEffectIds(
+            "empty-set-rules", "Empty Set Rules", AbilityType.ACTIVE, List.of(), Set.of(), List.of("defend")
+        );
+        check(constructedNull.targetingRules().equals(Set.of(TargetingRule.SELF)),
+            "Ability constructor must default null targetingRules to SELF");
+        check(constructedEmpty.targetingRules().equals(Set.of(TargetingRule.SELF)),
+            "Ability constructor must default empty targetingRules to SELF");
     }
 
     private static void rewardLoaderUsesHeadersAndChecksDuplicatesAfterValidation() throws IOException {
@@ -389,14 +473,92 @@ public final class DataLoadingTest {
                 "negative elemental modifiers are valid");
             check(pools.get(first).get(1).baseDropRate() == Integer.MAX_VALUE,
                 "non-finite reward values must use the fallback maximum");
-            check(pools.get(second).isEmpty(), "reward IDs must be unique across all pool files");
+            check(pools.get(second).size() == 1 && pools.get(second).get(0).id().equals("shared"),
+                "reward ID uniqueness is enforced per file, allowing shared IDs across different pool files");
             String diagnostics = Files.readString(log.path());
             check(diagnostics.contains("base_drop_rate is not numeric")
                     && diagnostics.contains("duplicate valid reward ID: shared"),
-                "invalid rows and global duplicates must be logged");
+                "invalid rows and per-file duplicates must be logged");
         } finally {
             deleteTree(directory);
         }
+    }
+
+    private static void rewardLoaderIndexesPoolsByRealmAndQuality() throws IOException {
+        Path directory = Files.createTempDirectory("karmic-reward-catalog");
+        try {
+            String header = "reward_id,base_drop_rate,metal_mod,wood_mod,water_mod,fire_mod,earth_mod\n";
+            Path mediumPool = directory.resolve("pool_realm2_medium.csv");
+            Files.writeString(mediumPool, header + "reward_a,4,0,0,0,0,0\n");
+            Path backupPool = directory.resolve("pool_backup.csv");
+            Files.writeString(backupPool, header + "cultivation_small,10,0,0,0,0,0\n");
+            Path unknownFile = directory.resolve("misc.csv");
+            Files.writeString(unknownFile, header + "ignored,4,0,0,0,0,0\n");
+            WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+
+            RewardPoolCatalog catalog = new RewardPoolCsvLoader(log)
+                .loadCatalog(List.of(mediumPool, backupPool, unknownFile));
+
+            check(catalog.poolFor(2, RewardQuality.MEDIUM).size() == 1
+                    && catalog.poolFor(2, RewardQuality.MEDIUM).get(0).id().equals("reward_a"),
+                "named reward pools must be indexed by their Realm and quality");
+            check(catalog.backupPool().size() == 1
+                    && catalog.backupPool().get(0).id().equals("cultivation_small"),
+                "pool_backup.csv must populate the shared backup pool");
+            check(catalog.poolFor(1, RewardQuality.LOW).isEmpty(),
+                "missing reward pools must remain empty");
+            check(Files.readString(log.path()).contains("filename"),
+                "unrecognized reward pool filenames must be reported");
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
+    void loadsAndValidatesNonAbilityRewards(@TempDir Path directory) throws IOException {
+        Path rewardsFile = directory.resolve("rewards.json");
+        Files.writeString(rewardsFile, """
+            {
+              "rewards": [
+                {"id":"cultivation_small","name":"Cultivation","effects":[{"type":"add_cultivation","amount":3}]},
+                {"id":"heal_small","name":"Heal","effects":[{"type":"heal_hp","amount":15}]},
+                {"id":"bad_reward","name":"Bad","effects":[{"type":"heal_hp_percent","fraction":1.5}]}
+              ]
+            }
+            """);
+
+        WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+        ContentLoadResult<EngineContracts.NonAbilityReward> loadedRewards = new ContentLoader(log).loadRewards(rewardsFile);
+        check(loadedRewards.validEntries().size() == 2 && loadedRewards.invalidEntries().size() == 1,
+            "valid non-ability rewards must load while invalid fractions are rejected");
+    }
+
+    @Test
+    void loadsPerFileDuplicatesUnknownIdsAndBackupPoolInRewardCatalog(@TempDir Path directory) throws IOException {
+        String header = "reward_id,base_drop_rate,metal_mod,wood_mod,water_mod,fire_mod,earth_mod\n";
+        Path lowPool = directory.resolve("pool_realm1_low.csv");
+        Path mediumPool = directory.resolve("pool_realm1_medium.csv");
+        Path backupPool = directory.resolve("pool_backup.csv");
+        Files.writeString(lowPool, header
+            + "cultivation_small,10,0,0,0,0,0\n"
+            + "cultivation_small,5,0,0,0,0,0\n"
+            + "unknown_reward,5,0,0,0,0,0\n");
+        Files.writeString(mediumPool, header + "cultivation_small,8,0,0,0,0,0\n");
+        Files.writeString(backupPool, header + "heal_small,10,0,0,0,0,0\n");
+
+        WarningLog log = new WarningLog(directory.resolve("logs").resolve("warnings.log"));
+        Set<String> knownIds = Set.of("cultivation_small", "heal_small");
+        RewardPoolCatalog catalog = new RewardPoolCsvLoader(log)
+            .loadCatalog(List.of(lowPool, mediumPool, backupPool), knownIds);
+
+        check(catalog.poolFor(1, RewardQuality.LOW).size() == 1
+                && catalog.poolFor(1, RewardQuality.MEDIUM).size() == 1
+                && catalog.backupPool().size() == 1,
+            "same reward_id may appear across files, while unknown IDs and per-file duplicates are skipped");
+        String diagnostics = Files.readString(log.path());
+        check(diagnostics.contains("duplicate valid reward ID: cultivation_small")
+                && diagnostics.contains("unknown reward_id: unknown_reward"),
+            "per-file duplicates and unknown reward IDs must be logged");
     }
 
     private static void effectRegistryCanOnlyBeInitializedOnce() {

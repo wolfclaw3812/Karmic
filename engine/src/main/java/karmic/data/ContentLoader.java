@@ -20,23 +20,37 @@ import karmic.engine.EngineContracts.HybridLingeringDefinition;
 import karmic.engine.EngineContracts.HybridScalingMode;
 import karmic.engine.EngineContracts.HybridStackLossKind;
 import karmic.engine.EngineContracts.HybridStackLossRule;
+import karmic.engine.EngineContracts.NonAbilityReward;
+import karmic.engine.EngineContracts.NonAbilityRewardEffect;
+import karmic.engine.EngineContracts.NonAbilityRewardEffectType;
 import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.PreviousAbilityCondition;
 import karmic.engine.EngineContracts.PreviousAbilityConditionType;
+import karmic.engine.EngineContracts.RunStartEffectDefinition;
+import karmic.engine.EngineContracts.RunStartEffectInvocation;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.EngineContracts.Talent;
+import karmic.engine.EngineContracts.TalentRarity;
+import karmic.engine.EngineContracts.UseCondition;
 import karmic.engine.EngineContracts;
 import karmic.engine.EffectRegistry;
 import karmic.engine.NumericValues;
 import karmic.engine.WarningLog;
+import karmic.meta.DifficultyModifierNode;
+import karmic.meta.PermanentUpgradeNode;
+import karmic.meta.UpgradeEffectInvocation;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -66,6 +80,69 @@ public final class ContentLoader {
                 return new PreviousAbilityCondition(condType, value);
             });
         }
+        bonusConditionParsers.put("ABILITY_ELEMENT_IS", node -> {
+            Element elem = parseElement(node.has("element") ? node.get("element") : node.get("value"));
+            return elem == null ? null : new EngineContracts.AbilityElementCondition(elem);
+        });
+        bonusConditionParsers.put("HEALED_THIS_TURN_AT_LEAST", node -> {
+            Integer amount = positiveIntOrNull(node.get("amount"));
+            return amount == null ? null : new EngineContracts.HealedThisTurnCondition(amount);
+        });
+        bonusConditionParsers.put("TARGET_HAS_NEGATIVE_STATUS", node -> {
+            Integer minTypes = node.has("minTypes") && !node.get("minTypes").isNull()
+                ? positiveIntOrNull(node.get("minTypes"))
+                : 1;
+            return minTypes == null ? null : new EngineContracts.TargetNegativeStatusTypesCondition(minTypes);
+        });
+        bonusConditionParsers.put("SELF_HAS_STATUS", node -> parseStatusCondition(node, false));
+        bonusConditionParsers.put("TARGET_HAS_STATUS", node -> parseStatusCondition(node, true));
+        bonusConditionParsers.put("SELF_HAS_LINGERING", node -> {
+            String lingeringId = textualField(node, "lingeringId");
+            if (lingeringId == null || lingeringId.isBlank()) {
+                return null;
+            }
+            Integer minStacks = node.has("minStacks") && !node.get("minStacks").isNull()
+                ? positiveIntOrNull(node.get("minStacks"))
+                : 1;
+            return minStacks == null ? null : new EngineContracts.SelfHasLingeringCondition(lingeringId, minStacks);
+        });
+        bonusConditionParsers.put("SELF_HAS_MORE_BLOCK_THAN_TARGET",
+            node -> new EngineContracts.SelfMoreBlockThanTargetCondition());
+        bonusConditionParsers.put("SELF_HP_PERCENT_BELOW", node -> parseHpPercentCondition(node, false, false));
+        bonusConditionParsers.put("SELF_HP_PERCENT_ABOVE", node -> parseHpPercentCondition(node, false, true));
+        bonusConditionParsers.put("TARGET_HP_PERCENT_BELOW", node -> parseHpPercentCondition(node, true, false));
+        bonusConditionParsers.put("TARGET_HP_PERCENT_ABOVE", node -> parseHpPercentCondition(node, true, true));
+    }
+
+    private static Integer positiveIntOrNull(JsonNode node) {
+        if (node == null || !node.isIntegralNumber() || !node.canConvertToInt()) {
+            return null;
+        }
+        int val = node.intValue();
+        return val >= 1 ? val : null;
+    }
+
+    private static BonusCondition parseStatusCondition(JsonNode node, boolean checkTarget) {
+        String statusId = textualField(node, "statusId");
+        if (statusId == null || statusId.isBlank()) {
+            return null;
+        }
+        Integer minStacks = node.has("minStacks") && !node.get("minStacks").isNull()
+            ? positiveIntOrNull(node.get("minStacks"))
+            : 1;
+        return minStacks == null ? null : new EngineContracts.ParticipantHasStatusCondition(checkTarget, statusId, minStacks);
+    }
+
+    private static BonusCondition parseHpPercentCondition(JsonNode node, boolean checkTarget, boolean above) {
+        JsonNode pctNode = node.get("percent");
+        if (pctNode == null || !pctNode.isNumber()) {
+            return null;
+        }
+        double pct = pctNode.doubleValue();
+        if (!Double.isFinite(pct) || pct < 0.0 || pct > 100.0) {
+            return null;
+        }
+        return new EngineContracts.ParticipantHpPercentCondition(checkTarget, above, pct);
     }
 
     public void registerBonusConditionParser(String type, Function<JsonNode, BonusCondition> parser) {
@@ -95,12 +172,57 @@ public final class ContentLoader {
         for (int index = 0; index < entries.size(); index++) {
             String location = "talents[" + index + "]";
             JsonNode entry = entries.get(index);
+            if (entry == null || !entry.isObject()) {
+                invalid.add(invalidate(source, location, null, "talent entry must be a JSON object"));
+                continue;
+            }
             String id = textualField(entry, "id");
             String name = textualField(entry, "name");
-            List<String> effects = effectIds(entry, "effects");
-            String issue = commonDefinitionIssue(id, name, effects);
+            List<RunStartEffectInvocation> effects = parseTalentEffects(
+                source,
+                location + ".effects",
+                entry.get("effects")
+            );
+            List<String> effectIdList = effects == null
+                ? null
+                : effects.stream().map(RunStartEffectInvocation::effectId).toList();
+            String issue = commonDefinitionIssue(id, name, effectIdList);
+            TalentRarity rarity = TalentRarity.COMMON;
+            if (issue == null && entry.has("rarity") && !entry.get("rarity").isNull()) {
+                if (!entry.get("rarity").isTextual()) {
+                    issue = "rarity must be one of common, uncommon, rare, legendary";
+                } else {
+                    rarity = TalentRarity.fromJson(entry.get("rarity").textValue());
+                    if (rarity == null) {
+                        issue = "rarity must be one of common, uncommon, rare, legendary";
+                    }
+                }
+            }
+            String descriptionOverride = null;
+            if (issue == null && entry.has("descriptionOverride") && !entry.get("descriptionOverride").isNull()) {
+                if (!entry.get("descriptionOverride").isTextual()) {
+                    issue = "descriptionOverride must be a string when provided";
+                } else {
+                    String rawOverride = entry.get("descriptionOverride").textValue().trim();
+                    descriptionOverride = rawOverride.isEmpty() ? null : rawOverride;
+                }
+            }
             if (issue == null) {
-                issue = unknownEffect(effects, runStartEffects.ids());
+                for (int effectIndex = 0; effectIndex < effects.size(); effectIndex++) {
+                    RunStartEffectInvocation invocation = effects.get(effectIndex);
+                    var definition = runStartEffects.find(invocation.effectId());
+                    if (definition.isEmpty()) {
+                        issue = "unknown effect ID: " + invocation.effectId();
+                        break;
+                    }
+                    if (definition.get() instanceof RunStartEffectDefinition runStartDef) {
+                        String paramIssue = runStartDef.validateParams(invocation.params());
+                        if (paramIssue != null) {
+                            issue = "effects[" + effectIndex + "] (" + invocation.effectId() + "): " + paramIssue;
+                            break;
+                        }
+                    }
+                }
             }
             if (issue == null && !validIds.add(id)) {
                 issue = "duplicate Talent ID among valid entries";
@@ -109,9 +231,462 @@ public final class ContentLoader {
                 invalid.add(invalidate(source, location, id, issue));
                 continue;
             }
-            valid.add(new Talent(id, name, effects));
+            valid.add(new Talent(id, name, rarity, effects, descriptionOverride));
         }
         return new ContentLoadResult<>(valid, invalid);
+    }
+
+    private List<RunStartEffectInvocation> parseTalentEffects(
+        Path source,
+        String location,
+        JsonNode value
+    ) throws IOException {
+        if (value == null || !value.isArray() || value.isEmpty()) {
+            return null;
+        }
+        List<RunStartEffectInvocation> result = new ArrayList<>(value.size());
+        for (int index = 0; index < value.size(); index++) {
+            String itemLocation = location + "[" + index + "]";
+            JsonNode item = value.get(index);
+            if (item == null) {
+                return null;
+            }
+            if (item.isTextual()) {
+                String id = item.textValue().trim();
+                if (id.isBlank()) {
+                    return null;
+                }
+                result.add(RunStartEffectInvocation.of(id));
+            } else if (item.isObject()) {
+                String id = textualField(item, "id");
+                if (id == null || id.isBlank()) {
+                    return null;
+                }
+                Map<String, Object> params = parseScalarParams(source, itemLocation, item, Set.of("id"));
+                if (params == null) {
+                    return null;
+                }
+                result.add(RunStartEffectInvocation.of(id, params));
+            } else {
+                return null;
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    public ContentLoadResult<NonAbilityReward> loadRewards(Path source) throws IOException {
+        JsonNode entries = readEntries(source, "rewards");
+        List<NonAbilityReward> valid = new ArrayList<>();
+        List<ContentLoadResult.InvalidContent> invalid = new ArrayList<>();
+        Set<String> validIds = new HashSet<>();
+        if (entries == null) {
+            invalid.add(new ContentLoadResult.InvalidContent(
+                source.toString(), "rewards", null, "content file is invalid"
+            ));
+            return new ContentLoadResult<>(valid, invalid);
+        }
+
+        for (int index = 0; index < entries.size(); index++) {
+            String location = "rewards[" + index + "]";
+            JsonNode entry = entries.get(index);
+            if (entry == null || !entry.isObject()) {
+                invalid.add(invalidate(source, location, null, "reward entry must be a JSON object"));
+                continue;
+            }
+            String id = textualField(entry, "id");
+            String name = textualField(entry, "name");
+            if (id == null || id.isBlank()) {
+                invalid.add(invalidate(source, location, id, "missing or blank id"));
+                continue;
+            }
+            if (name == null || name.isBlank()) {
+                invalid.add(invalidate(source, location, id, "missing or blank name"));
+                continue;
+            }
+            String description = "";
+            if (entry.has("description") && !entry.get("description").isNull()) {
+                if (!entry.get("description").isTextual()) {
+                    invalid.add(invalidate(source, location + ".description", id, "description must be a string"));
+                    continue;
+                }
+                description = entry.get("description").asText();
+            }
+
+            JsonNode effectsNode = entry.get("effects");
+            if (effectsNode == null || !effectsNode.isArray() || effectsNode.isEmpty()) {
+                invalid.add(invalidate(source, location + ".effects", id, "effects must be a non-empty array"));
+                continue;
+            }
+
+            List<NonAbilityRewardEffect> parsedEffects = new ArrayList<>();
+            String effectIssue = null;
+            for (int effectIndex = 0; effectIndex < effectsNode.size(); effectIndex++) {
+                JsonNode effectNode = effectsNode.get(effectIndex);
+                if (effectNode == null || !effectNode.isObject()) {
+                    effectIssue = "effects[" + effectIndex + "] must be an object";
+                    break;
+                }
+                String rawType = textualField(effectNode, "type");
+                NonAbilityRewardEffectType effectType = NonAbilityRewardEffectType.fromJsonKey(rawType);
+                if (effectType == null) {
+                    effectIssue = "effects[" + effectIndex + "] has unknown type: " + rawType;
+                    break;
+                }
+                if (effectType == NonAbilityRewardEffectType.HEAL_HP_PERCENT) {
+                    JsonNode fractionNode = effectNode.get("fraction");
+                    if (fractionNode == null || !fractionNode.isNumber()) {
+                        effectIssue = "effects[" + effectIndex + "].fraction must be a number in (0, 1]";
+                        break;
+                    }
+                    double fraction = fractionNode.asDouble();
+                    if (!Double.isFinite(fraction) || fraction <= 0.0 || fraction > 1.0) {
+                        effectIssue = "effects[" + effectIndex + "].fraction must be finite and in (0, 1]";
+                        break;
+                    }
+                    parsedEffects.add(NonAbilityRewardEffect.healHpPercent(fraction));
+                } else {
+                    JsonNode amountNode = effectNode.get("amount");
+                    if (amountNode == null || !amountNode.isIntegralNumber() || !amountNode.canConvertToInt()) {
+                        effectIssue = "effects[" + effectIndex + "].amount must be an integer >= 1";
+                        break;
+                    }
+                    int amount = amountNode.asInt();
+                    if (amount < 1) {
+                        effectIssue = "effects[" + effectIndex + "].amount must be >= 1";
+                        break;
+                    }
+                    parsedEffects.add(new NonAbilityRewardEffect(effectType, amount, null));
+                }
+            }
+
+            if (effectIssue != null) {
+                invalid.add(invalidate(source, location, id, effectIssue));
+                continue;
+            }
+            if (!validIds.add(id)) {
+                invalid.add(invalidate(source, location, id, "duplicate reward ID among valid entries"));
+                continue;
+            }
+            valid.add(new NonAbilityReward(id, name, description, parsedEffects));
+        }
+        return new ContentLoadResult<>(valid, invalid);
+    }
+
+    public ContentLoadResult<PermanentUpgradeNode> loadUpgrades(
+        Path source,
+        EffectRegistry<? extends EffectDefinition> upgradeEffects
+    ) throws IOException {
+        JsonNode entries = readEntries(source, "upgrades");
+        List<PermanentUpgradeNode> valid = new ArrayList<>();
+        List<ContentLoadResult.InvalidContent> invalid = new ArrayList<>();
+        if (entries == null) {
+            invalid.add(new ContentLoadResult.InvalidContent(
+                source.toString(), "upgrades", null, "content file is invalid"
+            ));
+            return new ContentLoadResult<>(valid, invalid);
+        }
+
+        record ParsedUpgrade(String location, PermanentUpgradeNode node) {}
+        Map<String, ParsedUpgrade> candidates = new LinkedHashMap<>();
+
+        for (int index = 0; index < entries.size(); index++) {
+            String location = "upgrades[" + index + "]";
+            JsonNode entry = entries.get(index);
+            if (entry == null || !entry.isObject()) {
+                invalid.add(invalidate(source, location, null, "upgrade entry must be a JSON object"));
+                continue;
+            }
+            String id = textualField(entry, "id");
+            String name = textualField(entry, "name");
+            String description = "";
+            if (entry.has("description") && !entry.get("description").isNull()) {
+                if (!entry.get("description").isTextual()) {
+                    invalid.add(invalidate(source, location + ".description", id, "description must be a string"));
+                    continue;
+                }
+                description = entry.get("description").textValue();
+            }
+            Integer cost = parseNonNegativeInt(source, location + ".cost", entry.get("cost"));
+            List<String> prerequisites = parseOptionalIdList(entry, "prerequisites");
+            List<UpgradeEffectInvocation> effects = parseUpgradeEffects(source, location + ".effects", entry.get("effects"));
+
+            String issue = null;
+            if (id == null || id.isBlank()) {
+                issue = "id must be a non-empty string";
+            } else if (name == null || name.isBlank()) {
+                issue = "name must be a non-empty string";
+            } else if (cost == null) {
+                issue = "cost must be a non-negative integer";
+            } else if (prerequisites == null) {
+                issue = "prerequisites must be an array of non-empty strings";
+            } else if (prerequisites.contains(id)) {
+                issue = "upgrade cannot depend on itself: " + id;
+            } else if (effects == null) {
+                issue = "effects must be an array of valid effect definitions";
+            } else {
+                for (UpgradeEffectInvocation invocation : effects) {
+                    if (!upgradeEffects.ids().contains(invocation.effectId())) {
+                        issue = "unknown effect ID: " + invocation.effectId();
+                        break;
+                    }
+                }
+            }
+            if (issue == null && candidates.containsKey(id)) {
+                issue = "duplicate upgrade ID among valid entries";
+            }
+            if (issue != null) {
+                invalid.add(invalidate(source, location, id, issue));
+                continue;
+            }
+            PermanentUpgradeNode node = new PermanentUpgradeNode(
+                id, name, description, cost, prerequisites, effects
+            );
+            candidates.put(id, new ParsedUpgrade(location, node));
+        }
+
+        // Validate DAG integrity via Kahn's algorithm: drop nodes with missing/invalid prerequisites or cycles.
+        Map<String, Integer> inDegree = new LinkedHashMap<>();
+        Map<String, List<String>> dependents = new HashMap<>();
+        for (ParsedUpgrade parsed : candidates.values()) {
+            PermanentUpgradeNode node = parsed.node();
+            boolean allPrereqsPresent = true;
+            for (String prereq : node.prerequisiteIds()) {
+                if (!candidates.containsKey(prereq)) {
+                    allPrereqsPresent = false;
+                    break;
+                }
+                dependents.computeIfAbsent(prereq, ignored -> new ArrayList<>()).add(node.id());
+            }
+            if (allPrereqsPresent) {
+                inDegree.put(node.id(), node.prerequisiteIds().size());
+            }
+        }
+
+        Deque<String> ready = new ArrayDeque<>();
+        for (Map.Entry<String, Integer> entry : inDegree.entrySet()) {
+            if (entry.getValue() == 0) {
+                ready.addLast(entry.getKey());
+            }
+        }
+
+        Set<String> acceptedIds = new LinkedHashSet<>();
+        while (!ready.isEmpty()) {
+            String currentId = ready.removeFirst();
+            acceptedIds.add(currentId);
+            valid.add(candidates.get(currentId).node());
+            for (String dependentId : dependents.getOrDefault(currentId, List.of())) {
+                Integer degree = inDegree.get(dependentId);
+                if (degree != null) {
+                    int updated = degree - 1;
+                    inDegree.put(dependentId, updated);
+                    if (updated == 0) {
+                        ready.addLast(dependentId);
+                    }
+                }
+            }
+        }
+
+        for (ParsedUpgrade parsed : candidates.values()) {
+            PermanentUpgradeNode node = parsed.node();
+            if (acceptedIds.contains(node.id())) {
+                continue;
+            }
+            String missingPrereq = null;
+            for (String prereq : node.prerequisiteIds()) {
+                if (!candidates.containsKey(prereq)) {
+                    missingPrereq = prereq;
+                    break;
+                }
+            }
+            String issue;
+            if (missingPrereq != null) {
+                issue = "upgrade references unknown or invalid prerequisite: " + missingPrereq;
+            } else if (!inDegree.containsKey(node.id())) {
+                issue = "upgrade depends on an invalid prerequisite";
+            } else {
+                issue = "upgrade is part of or blocked by a prerequisite cycle";
+            }
+            invalid.add(invalidate(source, parsed.location(), node.id(), issue));
+        }
+
+        return new ContentLoadResult<>(valid, invalid);
+    }
+
+    public ContentLoadResult<DifficultyModifierNode> loadDifficultyModifiers(
+        Path source,
+        EffectRegistry<? extends EffectDefinition> upgradeEffects
+    ) throws IOException {
+        List<DifficultyModifierNode> valid = new ArrayList<>();
+        List<ContentLoadResult.InvalidContent> invalid = new ArrayList<>();
+        final JsonNode root;
+        try (var reader = Files.newBufferedReader(source)) {
+            root = objectMapper.readTree(reader);
+        } catch (IOException exception) {
+            warningLog.record(source.toString(), null, "invalid non-critical JSON content: " + exception.getMessage());
+            invalid.add(new ContentLoadResult.InvalidContent(
+                source.toString(), "difficultyModifiers", null, "content file is invalid"
+            ));
+            return new ContentLoadResult<>(valid, invalid);
+        }
+        if (root == null || !root.isObject()) {
+            invalid.add(invalidate(source, "difficultyModifiers", null, "root JSON value must be an object"));
+            return new ContentLoadResult<>(valid, invalid);
+        }
+        if (!root.has("difficultyModifiers") || root.get("difficultyModifiers").isNull()) {
+            return new ContentLoadResult<>(valid, invalid);
+        }
+        JsonNode entries = root.get("difficultyModifiers");
+        if (!entries.isArray()) {
+            invalid.add(invalidate(source, "difficultyModifiers", null, "difficultyModifiers must be an array"));
+            return new ContentLoadResult<>(valid, invalid);
+        }
+
+        Set<String> validIds = new HashSet<>();
+        for (int index = 0; index < entries.size(); index++) {
+            String location = "difficultyModifiers[" + index + "]";
+            JsonNode entry = entries.get(index);
+            if (entry == null || !entry.isObject()) {
+                invalid.add(invalidate(source, location, null, "difficulty modifier entry must be a JSON object"));
+                continue;
+            }
+            String id = textualField(entry, "id");
+            String name = textualField(entry, "name");
+            String description = "";
+            if (entry.has("description") && !entry.get("description").isNull()) {
+                if (!entry.get("description").isTextual()) {
+                    invalid.add(invalidate(source, location + ".description", id, "description must be a string"));
+                    continue;
+                }
+                description = entry.get("description").textValue();
+            }
+            Integer cost = (!entry.has("cost") || entry.get("cost").isNull())
+                ? 0
+                : parseNonNegativeInt(source, location + ".cost", entry.get("cost"));
+            List<UpgradeEffectInvocation> effects = parseOptionalUpgradeEffects(
+                source, location + ".effects", entry.get("effects")
+            );
+
+            String issue = null;
+            if (id == null || id.isBlank()) {
+                issue = "id must be a non-empty string";
+            } else if (name == null || name.isBlank()) {
+                issue = "name must be a non-empty string";
+            } else if (cost == null || cost != 0) {
+                issue = "difficulty modifier cost must be 0";
+            } else if (effects == null) {
+                issue = "effects must be an array of valid effect definitions";
+            } else {
+                for (UpgradeEffectInvocation invocation : effects) {
+                    if (!upgradeEffects.ids().contains(invocation.effectId())) {
+                        issue = "unknown effect ID: " + invocation.effectId();
+                        break;
+                    }
+                }
+            }
+            if (issue == null && !validIds.add(id)) {
+                issue = "duplicate difficulty modifier ID among valid entries";
+            }
+            if (issue != null) {
+                invalid.add(invalidate(source, location, id, issue));
+                continue;
+            }
+            valid.add(new DifficultyModifierNode(id, name, description, cost, effects));
+        }
+        return new ContentLoadResult<>(valid, invalid);
+    }
+
+    private List<UpgradeEffectInvocation> parseOptionalUpgradeEffects(
+        Path source,
+        String location,
+        JsonNode value
+    ) throws IOException {
+        if (value == null || value.isNull()) {
+            return List.of();
+        }
+        if (!value.isArray()) {
+            return null;
+        }
+        if (value.isEmpty()) {
+            return List.of();
+        }
+        return parseUpgradeEffects(source, location, value);
+    }
+
+    private List<UpgradeEffectInvocation> parseUpgradeEffects(
+        Path source,
+        String location,
+        JsonNode value
+    ) throws IOException {
+        if (value == null || !value.isArray()) {
+            return null;
+        }
+        if (value.isEmpty()) {
+            return List.of();
+        }
+        List<UpgradeEffectInvocation> result = new ArrayList<>(value.size());
+        for (int index = 0; index < value.size(); index++) {
+            String itemLocation = location + "[" + index + "]";
+            JsonNode item = value.get(index);
+            if (item == null) {
+                return null;
+            }
+            if (item.isTextual()) {
+                String id = item.textValue().trim();
+                if (id.isBlank()) {
+                    return null;
+                }
+                result.add(new UpgradeEffectInvocation(id));
+            } else if (item.isObject()) {
+                String id = textualField(item, "id");
+                if (id == null || id.isBlank()) {
+                    return null;
+                }
+                Map<String, Object> params = parseScalarParams(source, itemLocation, item, Set.of("id"));
+                if (params == null) {
+                    return null;
+                }
+                result.add(new UpgradeEffectInvocation(id, params));
+            } else {
+                return null;
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<String> parseOptionalIdList(JsonNode entry, String fieldName) {
+        if (!entry.has(fieldName) || entry.get(fieldName).isNull()) {
+            return List.of();
+        }
+        JsonNode node = entry.get(fieldName);
+        if (!node.isArray()) {
+            return null;
+        }
+        List<String> ids = new ArrayList<>(node.size());
+        for (JsonNode item : node) {
+            if (!item.isTextual() || item.textValue().isBlank()) {
+                return null;
+            }
+            ids.add(item.textValue().trim());
+        }
+        return List.copyOf(ids);
+    }
+
+    private Integer parseNonNegativeInt(Path source, String location, JsonNode value) throws IOException {
+        if (value == null || !value.isNumber()) {
+            return null;
+        }
+        double numericValue = value.doubleValue();
+        boolean nonFinite = !Double.isFinite(numericValue);
+        numericValue = NumericValues.finiteOrMaximum(
+            numericValue, Integer.MAX_VALUE, warningLog, source.toString(), location
+        );
+        if (nonFinite) {
+            return Integer.MAX_VALUE;
+        }
+        if (!value.isIntegralNumber() || numericValue < 0 || numericValue > Integer.MAX_VALUE) {
+            return null;
+        }
+        return (int) numericValue;
     }
 
     public ContentLoadResult<Ability> loadAbilities(
@@ -177,8 +752,27 @@ public final class ContentLoader {
                     realm = realmNode.intValue();
                 }
             }
+            Set<UseCondition> useConditions = Set.of();
+            if (issue == null && entry != null && entry.isObject() && entry.has("use_conditions")
+                && !entry.get("use_conditions").isNull()) {
+                useConditions = parseUseConditions(entry.get("use_conditions"));
+                if (useConditions == null) {
+                    issue = "use_conditions must be an array of valid use conditions (once_per_turn, once_per_combat, first_action_only)";
+                }
+            }
+            EngineContracts.SpiritGrowthSpec runGrowth = null;
+            if (issue == null && entry != null && entry.isObject() && entry.has("runGrowth")
+                && !entry.get("runGrowth").isNull()) {
+                runGrowth = parseSpiritGrowth(entry.get("runGrowth"));
+                if (runGrowth == null) {
+                    issue = "runGrowth must be a valid GLOBAL or INDIVIDUAL_PERCENT Spirit growth specification";
+                }
+            }
             if (issue == null && type == AbilityType.PASSIVE && !cost.isEmpty()) {
                 issue = "PASSIVE Abilities must have an empty cost";
+            }
+            if (issue == null && type == AbilityType.PASSIVE && !useConditions.isEmpty()) {
+                issue = "PASSIVE Abilities cannot have use_conditions";
             }
             if (issue == null && entry != null && entry.has("bonusEffects")) {
                 issue = "top-level bonusEffects is no longer supported; use per-effect bonusConditions";
@@ -197,9 +791,79 @@ public final class ContentLoader {
                 invalid.add(invalidate(source, location, id, issue));
                 continue;
             }
-            valid.add(new Ability(id, name, type, cost, targetingRules, effects, icon, realm));
+            valid.add(new Ability(id, name, type, cost, targetingRules, effects, icon, realm, useConditions, runGrowth));
         }
         return new ContentLoadResult<>(valid, invalid);
+    }
+
+    private static EngineContracts.SpiritGrowthSpec parseSpiritGrowth(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        EngineContracts.SpiritGrowthMode mode = enumValue(node, "mode", EngineContracts.SpiritGrowthMode.class);
+        if (mode == null) {
+            return null;
+        }
+        try {
+            if (mode == EngineContracts.SpiritGrowthMode.GLOBAL) {
+                EngineContracts.SpiritCategory category = EngineContracts.SpiritCategory.fromJson(textualField(node, "category"));
+                EngineContracts.SpiritGrowthEvent trigger = enumValue(node, "trigger", EngineContracts.SpiritGrowthEvent.class);
+                Integer amount = node.has("amount") && !node.get("amount").isNull()
+                    ? positiveIntOrNull(node.get("amount"))
+                    : 1;
+                if (category == null || trigger == null || amount == null) {
+                    return null;
+                }
+                return EngineContracts.SpiritGrowthSpec.global(category, trigger, amount);
+            } else {
+                JsonNode triggersNode = node.get("triggers");
+                if (triggersNode == null || !triggersNode.isArray() || triggersNode.isEmpty()) {
+                    return null;
+                }
+                List<EngineContracts.SpiritPercentTrigger> triggers = new ArrayList<>(triggersNode.size());
+                for (JsonNode tNode : triggersNode) {
+                    if (tNode == null || !tNode.isObject()) {
+                        return null;
+                    }
+                    EngineContracts.SpiritGrowthEvent event = enumValue(
+                        tNode, "event", EngineContracts.SpiritGrowthEvent.class
+                    );
+                    JsonNode pctNode = tNode.get("percentBonus");
+                    if (event == null || pctNode == null || !pctNode.isNumber()) {
+                        return null;
+                    }
+                    Double threshold = null;
+                    if (tNode.has("threshold") && !tNode.get("threshold").isNull()) {
+                        if (!tNode.get("threshold").isNumber()) {
+                            return null;
+                        }
+                        threshold = tNode.get("threshold").doubleValue();
+                    }
+                    triggers.add(new EngineContracts.SpiritPercentTrigger(event, pctNode.doubleValue(), threshold));
+                }
+                return EngineContracts.SpiritGrowthSpec.individualPercent(triggers);
+            }
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private static Set<UseCondition> parseUseConditions(JsonNode node) {
+        if (node == null || !node.isArray()) {
+            return null;
+        }
+        Set<UseCondition> conditions = EnumSet.noneOf(UseCondition.class);
+        for (JsonNode item : node) {
+            if (item == null || !item.isTextual()) {
+                return null;
+            }
+            UseCondition condition = UseCondition.fromJson(item.textValue().trim());
+            if (condition == null) {
+                return null;
+            }
+            conditions.add(condition);
+        }
+        return Set.copyOf(conditions);
     }
 
     private static String unknownAbilityEffects(

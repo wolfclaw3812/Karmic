@@ -88,6 +88,60 @@ public final class Localization {
         return new Localization(locale, localeFile, translated, english, Map.copyOf(content), warnings);
     }
 
+    public static Localization loadForEnglishBootstrap(
+        Path directory,
+        Map<String, String> englishContent,
+        WarningLog warnings
+    ) throws IOException {
+        return loadForBootstrap(directory, ENGLISH, englishContent, warnings);
+    }
+
+    public static Localization loadForBootstrap(
+        Path directory,
+        Locale locale,
+        Map<String, String> englishContent,
+        WarningLog warnings
+    ) throws IOException {
+        Objects.requireNonNull(directory, "directory must not be null");
+        Objects.requireNonNull(locale, "locale must not be null");
+        Objects.requireNonNull(englishContent, "englishContent must not be null");
+        Objects.requireNonNull(warnings, "warnings must not be null");
+        String tag = locale.toLanguageTag();
+        if (locale.getLanguage().isBlank() || tag.equals("und") || locale.hasExtensions()) {
+            throw new IllegalArgumentException("locale must be a language tag without extensions");
+        }
+        Path englishFile = directory.resolve("en.json");
+        if (Files.isRegularFile(englishFile)) {
+            return load(directory, locale, englishContent, warnings);
+        }
+        Map<String, String> content = new LinkedHashMap<>();
+        for (var entry : englishContent.entrySet()) {
+            String key = requireKey(entry.getKey());
+            String value = Objects.requireNonNull(entry.getValue(), "English content must not be null");
+            if (value.isBlank()) {
+                throw new IllegalArgumentException("English content must not be blank: " + key);
+            }
+            content.put(key, value);
+        }
+        warnings.record(
+            englishFile.toString(),
+            null,
+            "English localization catalog is missing; content names remain available without message translations"
+        );
+        Path localeFile = directory.resolve(tag + ".json");
+        Map<String, String> translated = tag.equals("en")
+            ? Map.of()
+            : readCatalog(localeFile, locale, warnings, true, content.keySet());
+        return new Localization(
+            locale,
+            localeFile,
+            translated,
+            Map.of(),
+            Map.copyOf(content),
+            warnings
+        );
+    }
+
     public static String enemyNameKey(int enemyId) {
         if (enemyId < 1) {
             throw new IllegalArgumentException("enemyId must be positive");
@@ -121,6 +175,11 @@ public final class Localization {
 
     public String text(String key) throws IOException {
         return format(key, Map.of());
+    }
+
+    /** Whether {@code key} has English source text (content name or catalog message); never logs. */
+    public boolean hasKey(String key) {
+        return key != null && (englishContent.containsKey(key) || englishMessages.containsKey(key));
     }
 
     public String format(String key, Map<String, ?> arguments) throws IOException {

@@ -1,11 +1,14 @@
 package karmic.meta;
 
 import karmic.engine.EngineContracts.Talent;
+import karmic.engine.EngineContracts.TalentRarity;
 import karmic.engine.GameRandom;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -15,13 +18,21 @@ public final class TalentRoller {
     private TalentRoller() {}
 
     public static List<Talent> rollInitial(GameRandom random, List<Talent> availableTalents) {
+        return rollInitial(random, availableTalents, null);
+    }
+
+    public static List<Talent> rollInitial(
+        GameRandom random,
+        List<Talent> availableTalents,
+        Map<TalentRarity, Integer> rarityWeights
+    ) {
         Objects.requireNonNull(random, "random must not be null");
         List<Talent> pool = validatePool(availableTalents);
+        validateRarityWeights(rarityWeights);
         List<Talent> remaining = new ArrayList<>(pool);
         List<Talent> rolled = new ArrayList<>(OFFER_COUNT);
         for (int i = 0; i < OFFER_COUNT; i++) {
-            int chosenIndex = random.nextInt(remaining.size());
-            rolled.add(remaining.remove(chosenIndex));
+            rolled.add(pickNext(random, remaining, rarityWeights));
         }
         return List.copyOf(rolled);
     }
@@ -44,10 +55,21 @@ public final class TalentRoller {
         Set<Integer> lockedSlotIndices,
         List<Talent> availableTalents
     ) {
+        return reroll(random, currentOffers, lockedSlotIndices, availableTalents, null);
+    }
+
+    public static List<Talent> reroll(
+        GameRandom random,
+        List<Talent> currentOffers,
+        Set<Integer> lockedSlotIndices,
+        List<Talent> availableTalents,
+        Map<TalentRarity, Integer> rarityWeights
+    ) {
         Objects.requireNonNull(random, "random must not be null");
         Objects.requireNonNull(currentOffers, "currentOffers must not be null");
         Objects.requireNonNull(lockedSlotIndices, "lockedSlotIndices must not be null");
         List<Talent> pool = validatePool(availableTalents);
+        validateRarityWeights(rarityWeights);
 
         if (currentOffers.size() != OFFER_COUNT) {
             throw new IllegalArgumentException("currentOffers must contain exactly " + OFFER_COUNT + " talents");
@@ -83,11 +105,77 @@ public final class TalentRoller {
             if (lockedSlotIndices.contains(slot)) {
                 result.add(currentOffers.get(slot));
             } else {
-                int chosenIndex = random.nextInt(remaining.size());
-                result.add(remaining.remove(chosenIndex));
+                result.add(pickNext(random, remaining, rarityWeights));
             }
         }
         return List.copyOf(result);
+    }
+
+    /**
+     * Selects and removes the next Talent from {@code remaining}. When rarity weights are provided,
+     * rolls an available rarity tier proportional to its configured weight, then selects uniformly
+     * among remaining Talents in that tier. Falls back to uniform selection if no remaining Talent
+     * has a positive rarity weight.
+     */
+    private static Talent pickNext(
+        GameRandom random,
+        List<Talent> remaining,
+        Map<TalentRarity, Integer> rarityWeights
+    ) {
+        if (rarityWeights == null || rarityWeights.isEmpty()) {
+            return remaining.remove(random.nextInt(remaining.size()));
+        }
+        EnumMap<TalentRarity, List<Integer>> indicesByRarity = new EnumMap<>(TalentRarity.class);
+        for (int i = 0; i < remaining.size(); i++) {
+            TalentRarity rarity = remaining.get(i).rarity();
+            indicesByRarity.computeIfAbsent(rarity, k -> new ArrayList<>()).add(i);
+        }
+
+        long totalWeight = 0L;
+        for (TalentRarity rarity : TalentRarity.values()) {
+            if (indicesByRarity.containsKey(rarity)) {
+                int weight = rarityWeights.getOrDefault(rarity, 0);
+                if (weight > 0) {
+                    totalWeight += weight;
+                }
+            }
+        }
+
+        if (totalWeight <= 0L) {
+            return remaining.remove(random.nextInt(remaining.size()));
+        }
+
+        long roll = random.nextLong(totalWeight);
+        long cumulative = 0L;
+        TalentRarity chosenRarity = null;
+        for (TalentRarity rarity : TalentRarity.values()) {
+            if (!indicesByRarity.containsKey(rarity)) {
+                continue;
+            }
+            int weight = rarityWeights.getOrDefault(rarity, 0);
+            if (weight <= 0) {
+                continue;
+            }
+            cumulative += weight;
+            if (roll < cumulative) {
+                chosenRarity = rarity;
+                break;
+            }
+        }
+        List<Integer> matchingIndices = indicesByRarity.get(chosenRarity);
+        int chosenRemainingIndex = matchingIndices.get(random.nextInt(matchingIndices.size()));
+        return remaining.remove(chosenRemainingIndex);
+    }
+
+    private static void validateRarityWeights(Map<TalentRarity, Integer> rarityWeights) {
+        if (rarityWeights == null) {
+            return;
+        }
+        for (Map.Entry<TalentRarity, Integer> entry : rarityWeights.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null || entry.getValue() < 0) {
+                throw new IllegalArgumentException("Talent rarity weights must be non-null and non-negative");
+            }
+        }
     }
 
     private static List<Talent> validatePool(List<Talent> availableTalents) {

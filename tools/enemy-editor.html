@@ -302,6 +302,7 @@
       <div class="row">
         <button id="btnNewEnemy" class="primary" style="flex:1">+ New Enemy</button>
         <button id="btnDupEnemy">Duplicate</button>
+        <button id="btnSortRealm" title="Sort enemies by realm, then by ID">Sort</button>
       </div>
     </div>
     <div id="enemyList" class="enemy-list"></div>
@@ -564,6 +565,28 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+function sortEnemiesByRealm() {
+  if (docRoot.enemies.length < 2) return false;
+  const current = docRoot.enemies[selectedIndex] || null;
+  const realmKey = enemy => {
+    const val = enemy.realm;
+    if (val === undefined || val === null || val === "") return Infinity;
+    const num = Number(val);
+    return Number.isFinite(num) ? num : Infinity;
+  };
+  const idKey = enemy => {
+    const num = Number(enemy.id);
+    return Number.isFinite(num) ? num : Infinity;
+  };
+  docRoot.enemies.sort((a, b) => (realmKey(a) - realmKey(b)) || (idKey(a) - idKey(b)));
+  if (current) {
+    const idx = docRoot.enemies.indexOf(current);
+    if (idx >= 0) selectedIndex = idx;
+  }
+  renderAll();
+  return true;
+}
+
 function renderSidebar() {
   const q = document.getElementById("searchInput").value.trim().toLowerCase();
   const list = document.getElementById("enemyList");
@@ -576,10 +599,13 @@ function renderSidebar() {
     const aiLabel = !enemy.ai || Object.keys(enemy.ai).length === 0
       ? "Random AI"
       : enemy.ai.states ? `${Object.keys(enemy.ai.states).length} states` : `${enemy.ai.mode || "RANDOM"}`;
+    const realmLabel = enemy.realm !== undefined && enemy.realm !== null && enemy.realm !== ""
+      ? `R${enemy.realm} · `
+      : "";
     item.innerHTML = `
       <div>
         <div><strong>#${enemy.id}</strong> ${escapeHtml(enemy.name || "(unnamed)")}</div>
-        <div class="meta">HP ${enemy.maxHp} · SPD ${enemy.speed} · Qi ${enemy.baseQiDrawCount} · ${escapeHtml(aiLabel)}</div>
+        <div class="meta">${escapeHtml(realmLabel)}HP ${enemy.maxHp} · SPD ${enemy.speed} · Qi ${enemy.baseQiDrawCount} · ${escapeHtml(aiLabel)}</div>
       </div>
     `;
     item.onclick = () => { selectedIndex = idx; renderAll(); };
@@ -1017,6 +1043,7 @@ function renderMain() {
     const raw = e.target.value.trim();
     if (raw === "") delete enemy.realm;
     else enemy.realm = Number(raw);
+    renderSidebar();
     refreshPreview();
   };
   core.querySelector("#fSprite").oninput = e => { enemy.sprite = e.target.value; updatePlaceholders(); refreshPreview(); };
@@ -1437,6 +1464,8 @@ document.getElementById("btnDupEnemy").onclick = () => {
   selectedIndex = docRoot.enemies.length - 1;
   renderAll();
 };
+
+document.getElementById("btnSortRealm").onclick = () => sortEnemiesByRealm();
 
 window.addEventListener("beforeunload", event => { if (enemiesDirty) { event.preventDefault(); event.returnValue = ""; } });
 const localeEditor = window.KarmicLocaleEditor.create({

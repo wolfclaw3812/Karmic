@@ -58,6 +58,27 @@ public final class CombatEffects {
             return 0;
         }
 
+        /**
+         * Whether outgoing Attack damage ignores target Block while this lingering effect is active.
+         */
+        default boolean ignoresBlockOnOutgoingAttack(CombatParticipant owner, int stacks) {
+            return false;
+        }
+
+        /**
+         * Multiplier applied to outgoing Attack damage against target Block while this lingering effect is active.
+         */
+        default double outgoingAttackBlockDamageMultiplier(CombatParticipant owner, int stacks) {
+            return 1.0;
+        }
+
+        /**
+         * Whether outgoing calculated Attack damage is converted into Direct HP drain instead of hitting Block.
+         */
+        default boolean convertsOutgoingAttackToDirectHp(CombatParticipant owner, int stacks) {
+            return false;
+        }
+
         default Integer initialCharges() {
             return null;
         }
@@ -174,6 +195,22 @@ public final class CombatEffects {
 
         void applyLingeringEffect(int ownerEntityId, String lingeringEffectId, int stacks);
 
+        default void removeLingeringEffect(int ownerEntityId, String lingeringEffectId, Integer stacksToRemove) {}
+
+        default void modifyMaxHp(int sourceEntityId, int targetEntityId, int deltaMaxHp) {}
+
+        default void gainPermanentMaxHp(int sourceEntityId, int targetEntityId, int deltaMaxHp) {}
+
+        default void removeBlock(int targetEntityId, Integer amountToRemove) {}
+
+        default void consumeQi(int participantEntityId, Element element, Integer amountToConsume) {}
+
+        default void triggerTurnEffects(int targetEntityId, String phase, String optionalStatusId) {}
+
+        default int maxSingleEnemyHpLoss() {
+            return 0;
+        }
+
         void modifySpeed(int participantEntityId, double newSpeed);
 
         CombatParticipant summonParticipant(CombatSide side, int slot, EnemyTemplate template);
@@ -194,12 +231,38 @@ public final class CombatEffects {
             return Map.of();
         }
 
+        default Object triggerPayload() {
+            return null;
+        }
+
+        default Boolean optionalParamBoolean(String key) {
+            Object value = params().get(key);
+            if (value == null) {
+                return null;
+            }
+            if (value instanceof Boolean b) {
+                return b;
+            }
+            throw new IllegalArgumentException("Non-boolean effect parameter: " + key);
+        }
+
         default double paramDouble(String key) {
             Object value = params().get(key);
             if (value instanceof Number number) {
                 return number.doubleValue();
             }
             throw new IllegalArgumentException("Missing or non-numeric effect parameter: " + key);
+        }
+
+        default Double optionalParamDouble(String key) {
+            Object value = params().get(key);
+            if (value == null) {
+                return null;
+            }
+            if (value instanceof Number number) {
+                return number.doubleValue();
+            }
+            throw new IllegalArgumentException("Non-numeric effect parameter: " + key);
         }
 
         default int paramInt(String key) {
@@ -227,6 +290,17 @@ public final class CombatEffects {
                 return str;
             }
             throw new IllegalArgumentException("Missing or non-string effect parameter: " + key);
+        }
+
+        default String optionalParamString(String key) {
+            Object value = params().get(key);
+            if (value == null) {
+                return null;
+            }
+            if (value instanceof String str) {
+                return str.isBlank() ? null : str;
+            }
+            throw new IllegalArgumentException("Non-string effect parameter: " + key);
         }
 
         default Element paramElement(String key) {

@@ -1,0 +1,161 @@
+{
+  "upgrades": [
+    {
+      "id": "cul_1",
+      "name": "Awakening I",
+      "description": "Begin each run with +1 Cultivation Point.",
+      "cost": 5,
+      "prerequisites": [],
+      "effects": [
+        { "id": "add_cultivation_points", "amount": 1 }
+      ]
+    },
+    {
+      "id": "cul_2",
+      "name": "Awakening II",
+      "description": "Begin each run with +1 Cultivation Point.",
+      "cost": 10,
+      "prerequisites": ["cul_1"],
+      "effects": [
+        { "id": "add_cultivation_points", "amount": 1 }
+      ]
+    },
+    {
+      "id": "cul_3",
+      "name": "Awakening III",
+      "description": "Begin each run with +1 Cultivation Point.",
+      "cost": 20,
+      "prerequisites": ["cul_2"],
+      "effects": [
+        { "id": "add_cultivation_points", "amount": 1 }
+      ]
+    },
+    {
+      "id": "speed_1",
+      "name": "Strider I",
+      "description": "Begin each run with +1 Speed.",
+      "cost": 10,
+      "prerequisites": ["cul_1"],
+      "effects": [
+        { "id": "add_speed", "amount": 1 }
+      ]
+    },
+    {
+      "id": "speed_2",
+      "name": "Strider II",
+      "description": "Begin each run with +1 Speed.",
+      "cost": 20,
+      "prerequisites": ["speed_1"],
+      "effects": [
+        { "id": "add_speed", "amount": 1 }
+      ]
+    },
+    {
+      "id": "health_1",
+      "name": "Health I",
+      "description": "Begin each run with +2 Health.",
+      "cost": 12,
+      "prerequisites": ["cul_1"],
+      "effects": [
+        { "id": "add_max_hp", "amount": 2 }
+      ]
+    },
+    {
+      "id": "health_2",
+      "name": "Health II",
+      "description": "Begin each run with +3 Health.",
+      "cost": 24,
+      "prerequisites": ["health_1"],
+      "effects": [
+        { "id": "add_max_hp", "amount": 3 }
+      ]
+    },
+    {
+      "id": "attunement_1",
+      "name": "Attunement I",
+      "description": "Begin each run with +1 to your strongest Spirit Root.",
+      "cost": 10,
+      "prerequisites": ["cul_1"],
+      "effects": [
+        { "id": "add_highest_spirit_root", "amount": 1 }
+      ]
+    },
+    {
+      "id": "attunement_2",
+      "name": "Attunement II",
+      "description": "Begin each run with +1 to your strongest Spirit Root.",
+      "cost": 12,
+      "prerequisites": ["attunement_1"],
+      "effects": [
+        { "id": "add_highest_spirit_root", "amount": 1 }
+      ]
+    },
+    {
+      "id": "five_elements_harmony",
+      "name": "Five Elements Harmony",
+      "description": "Decrease the base cost of Spirit Root rerolling by 1.",
+      "cost": 30,
+      "prerequisites": [
+        "attunement_2"
+      ],
+      "effects": [
+        { "id": "reduce_root_reroll_base_cost", "amount": 1 }
+      ]
+    },
+    {
+      "id": "destined_talent",
+      "name": "Destined Talent",
+      "description": "Decrease the base cost of Talent rerolling by 1.",
+      "cost": 30,
+      "prerequisites": [
+        "cul_2",
+        "health_2"
+      ],
+      "effects": [
+        { "id": "reduce_talent_reroll_base_cost", "amount": 1 }
+      ]
+    },
+    {
+      "id": "ascension",
+      "name": "Karmic Ascension",
+      "description": "Unlock new difficulty modifiers.",
+      "cost": 40,
+      "prerequisites": [
+        "cul_2",
+        "speed_2",
+        "health_2",
+        "five_elements_harmony",
+        "destined_talent"
+      ],
+      "effects": [
+      ]
+    }
+  ],
+  "difficultyModifiers": [
+    {
+      "id": "difficulty_1",
+      "name": "Tribulation I",
+      "description": "All enemies begin combat with +10% Health and Max Health.",
+      "cost": 0,
+      "effects": [
+        { "id": "enemy_max_hp_percent", "percent": 0.10 }
+      ]
+    },
+    {
+      "id": "difficulty_2",
+      "name": "Tribulation II",
+      "description": "All enemies begin combat with +10% Speed.",
+      "cost": 0,
+      "effects": [
+        { "id": "enemy_speed_percent", "percent": 0.10 }
+      ]
+    },
+    {
+      "id": "difficulty_3",
+      "name": "Tribulation III",
+      "description": "Optional difficulty modifier that increases run difficulty and Karma Point rewards.",
+      "cost": 0,
+      "effects": []
+    }
+  ]
+}

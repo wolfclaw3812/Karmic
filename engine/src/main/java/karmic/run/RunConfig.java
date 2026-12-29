@@ -16,8 +16,32 @@ public record RunConfig(
     int baseKarmaPointsPerNode,
     int karmaPointsOnVictory,
     int karmaPointsOnDefeat,
-    List<Integer> realmBreakthroughThresholds
+    List<Integer> realmBreakthroughThresholds,
+    Integer floor1OpeningEncounterId
 ) {
+    public RunConfig(
+        int totalFloors,
+        FloorMapGenerator.MapConfig mapConfig,
+        Map<NodeCategory, Integer> nodeCategoryWeights,
+        int baseCultivationPointsPerNode,
+        int baseKarmaPointsPerNode,
+        int karmaPointsOnVictory,
+        int karmaPointsOnDefeat,
+        List<Integer> realmBreakthroughThresholds
+    ) {
+        this(
+            totalFloors,
+            mapConfig,
+            nodeCategoryWeights,
+            baseCultivationPointsPerNode,
+            baseKarmaPointsPerNode,
+            karmaPointsOnVictory,
+            karmaPointsOnDefeat,
+            realmBreakthroughThresholds,
+            null
+        );
+    }
+
     public RunConfig {
         if (totalFloors < 1 || totalFloors > FloorMapGenerator.STANDARD_TOTAL_FLOORS) {
             throw new IllegalArgumentException(
@@ -54,6 +78,9 @@ public record RunConfig(
             }
             previous = threshold;
         }
+        if (floor1OpeningEncounterId != null && floor1OpeningEncounterId < 1) {
+            throw new IllegalArgumentException("floor1OpeningEncounterId must be >= 1 when specified");
+        }
         nodeCategoryWeights = Map.copyOf(nodeCategoryWeights);
         realmBreakthroughThresholds = List.copyOf(realmBreakthroughThresholds);
     }
@@ -68,7 +95,8 @@ public record RunConfig(
             variables.requireInt("base_karma_points_per_node"),
             variables.requireInt("karma_points_on_victory"),
             variables.requireInt("karma_points_on_defeat"),
-            variables.realmBreakthroughThresholds()
+            variables.realmBreakthroughThresholds(),
+            RunSession.OPENING_ENCOUNTER_ID
         );
     }
 

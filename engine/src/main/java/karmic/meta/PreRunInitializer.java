@@ -4,6 +4,7 @@ import karmic.engine.EffectRegistries;
 import karmic.engine.EngineContracts.Element;
 import karmic.engine.EngineContracts.Realm;
 import karmic.engine.EngineContracts.RunStartEffectDefinition;
+import karmic.engine.EngineContracts.RunStartEffectInvocation;
 import karmic.engine.EngineContracts.Talent;
 import karmic.engine.EngineContracts.UpgradeAndModifierDefinition;
 import karmic.engine.GameRandom;
@@ -58,14 +59,22 @@ public final class PreRunInitializer {
 
         // Step 2: Execute the 3 active Talents via RunStartEffectRegistry.
         for (Talent talent : activeTalents) {
-            for (String effectId : talent.effectIds()) {
+            for (RunStartEffectInvocation invocation : talent.effects()) {
+                String effectId = invocation.effectId();
                 RunStartEffectDefinition definition = registries.runStart().find(effectId)
                     .orElseThrow(() -> new IllegalStateException(
                         "Unregistered RunStartEffect '" + effectId + "' referenced by talent '" + talent.id() + "'"
                     ));
+                String paramIssue = definition.validateParams(invocation.params());
+                if (paramIssue != null) {
+                    throw new IllegalArgumentException(
+                        "Invalid parameters for RunStartEffect '" + effectId
+                            + "' referenced by talent '" + talent.id() + "': " + paramIssue
+                    );
+                }
                 context.recordStep("TALENT:" + talent.id() + ":" + effectId);
                 if (definition instanceof ExecutableRunStartEffect executable) {
-                    executable.apply(context);
+                    executable.apply(context, invocation.params());
                 }
             }
         }
@@ -73,14 +82,15 @@ public final class PreRunInitializer {
         // Step 3: Execute active Permanent Upgrades in deterministic topological order.
         List<PermanentUpgradeNode> activeUpgrades = meta.activeOwnedUpgradesInOrder();
         for (PermanentUpgradeNode upgrade : activeUpgrades) {
-            for (String effectId : upgrade.effectIds()) {
+            for (UpgradeEffectInvocation invocation : upgrade.effects()) {
+                String effectId = invocation.effectId();
                 UpgradeAndModifierDefinition definition = registries.upgradeAndModifier().find(effectId)
                     .orElseThrow(() -> new IllegalStateException(
                         "Unregistered UpgradeEffect '" + effectId + "' referenced by upgrade '" + upgrade.id() + "'"
                     ));
                 context.recordStep("UPGRADE:" + upgrade.id() + ":" + effectId);
                 if (definition instanceof ExecutableUpgradeEffect executable) {
-                    executable.apply(context);
+                    executable.apply(context, invocation.params());
                 }
             }
         }
@@ -98,6 +108,7 @@ public final class PreRunInitializer {
             meta.activeDifficultyModifierIds(),
             context.activeAbilityIds(),
             context.passiveAbilityIds(),
+            context.startingRewardIds(),
             context.executionLog()
         );
     }

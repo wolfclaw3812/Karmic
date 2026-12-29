@@ -129,7 +129,7 @@ class CombatEncounterLingeringAndAITest {
     }
 
     @Test
-    void encounterPoolLoaderParsesFloor1DraftAndExcludesZeroWeightFromSelection(@TempDir Path tempDir) throws IOException {
+    void encounterPoolLoaderParsesFloor1PoolAndExcludesZeroWeightFromSelection(@TempDir Path tempDir) throws IOException {
         WarningLog warningLog = new WarningLog(tempDir.resolve("warnings.log"));
         EnemyEncounterPoolLoader loader = new EnemyEncounterPoolLoader(warningLog);
 
@@ -138,16 +138,37 @@ class CombatEncounterLingeringAndAITest {
         );
 
         assertTrue(result.invalidEntries().isEmpty());
-        assertEquals(2, result.validEntries().size());
-        assertEquals(0, result.validEntries().get(0).weight());
-        assertEquals(3, result.validEntries().get(0).preDialogue().size());
-        assertEquals(2, result.validEntries().get(0).postDialogue().size());
+        assertFalse(result.validEntries().isEmpty());
+        assertTrue(EnemyEncounterPoolLoader.selectWeighted(result.validEntries(), new GameRandom(1L)).isPresent());
 
-        // All entries in Floor 1 draft currently have weight = 0, so weighted selection returns empty.
-        Optional<EnemyEncounterDefinition> selected = EnemyEncounterPoolLoader.selectWeighted(
-            result.validEntries(), new GameRandom(1L)
-        );
-        assertTrue(selected.isEmpty());
+        // An all-zero-weight pool parses dialogue hooks cleanly and returns empty from weighted selection.
+        Path zeroWeightPool = tempDir.resolve("zero_weight_pool.json");
+        java.nio.file.Files.writeString(zeroWeightPool, """
+            {
+              "entries": [
+                {
+                  "id": 1,
+                  "name": "Zero Weight Dialogue",
+                  "weight": 0,
+                  "spawns": [{ "slot": 1, "enemyID": 1 }],
+                  "preDialogue": [
+                    { "speakerID": 0, "speakerName": "Player", "text": "Line 1" },
+                    { "speakerID": 1, "speakerName": "Foe", "text": "Line 2" }
+                  ],
+                  "postDialogue": [
+                    { "speakerID": 0, "speakerName": "Player", "text": "Done" }
+                  ]
+                }
+              ]
+            }
+            """);
+        ContentLoadResult<EnemyEncounterDefinition> zeroResult = loader.loadPool(zeroWeightPool);
+        assertTrue(zeroResult.invalidEntries().isEmpty());
+        assertEquals(1, zeroResult.validEntries().size());
+        assertEquals(0, zeroResult.validEntries().get(0).weight());
+        assertEquals(2, zeroResult.validEntries().get(0).preDialogue().size());
+        assertEquals(1, zeroResult.validEntries().get(0).postDialogue().size());
+        assertTrue(EnemyEncounterPoolLoader.selectWeighted(zeroResult.validEntries(), new GameRandom(1L)).isEmpty());
 
         // With positive weights, selection is deterministic for a given seed and skips weight=0.
         EnemyEncounterDefinition w0 = new EnemyEncounterDefinition(1, "Zero", 0, List.of(new EnemySpawn(1, 1)), List.of(), List.of());
@@ -729,7 +750,7 @@ class CombatEncounterLingeringAndAITest {
     }
 
     @Test
-    void basicAttackFromAbilitiesJsonLoadsAndDealsThreeAttackDamage(@TempDir Path tempDir) throws IOException {
+    void basicAttackFromAbilitiesJsonDealsThreeAttackDamage(@TempDir Path tempDir) throws IOException {
         WarningLog log = new WarningLog(tempDir.resolve("warnings.log"));
         EffectRegistries registries = new EffectRegistries();
         registries.initialize(BuiltInCombatEffects.defaultDefinitions());
@@ -740,9 +761,9 @@ class CombatEncounterLingeringAndAITest {
         );
 
         Ability basicAttack = loaded.validEntries().stream()
-            .filter(a -> a.id().equals("basic_attack"))
+            .filter(a -> a.id().equals("basic_1_attack"))
             .findFirst()
-            .orElseThrow(() -> new AssertionError("basic_attack should load validly from data/abilities.json"));
+            .orElseThrow(() -> new AssertionError("basic_1_attack should load validly from data/abilities.json"));
 
         PlayerCombatSetup player = new PlayerCombatSetup(
             "Hero", 50, 50, 100.0, Map.of(Element.FIRE, 10), 1, List.of(basicAttack), List.of()
@@ -756,10 +777,10 @@ class CombatEncounterLingeringAndAITest {
             DEFAULT_CONFIG, registries, new GameRandom(1L), player, encounter, Map.of(1, enemy)
         );
         session.startCombat();
-        session.activatePlayerAbility("basic_attack", 1);
+        session.activatePlayerAbility("basic_1_attack", 1);
 
-        assertEquals(17, session.participant(1).currentHp(), "basic_attack must deal 3 Attack damage (20 -> 17)");
-        assertEquals(0, session.player().qiPool().total(), "basic_attack must spend 1 ANY Qi");
+        assertEquals(17, session.participant(1).currentHp(), "basic_1_attack must deal 3 Attack damage (20 -> 17)");
+        assertEquals(0, session.player().qiPool().total(), "basic_1_attack must spend 1 ANY Qi");
     }
 
     @Test
@@ -778,9 +799,9 @@ class CombatEncounterLingeringAndAITest {
             Path.of("data", "abilities.json"), registries.ability()
         );
         Ability basicAttack = loaded.validEntries().stream()
-            .filter(a -> a.id().equals("basic_attack"))
+            .filter(a -> a.id().equals("basic_1_attack"))
             .findFirst()
-            .orElseThrow(() -> new AssertionError("basic_attack should load validly from data/abilities.json"));
+            .orElseThrow(() -> new AssertionError("basic_1_attack should load validly from data/abilities.json"));
 
         PlayerCombatSetup player = new PlayerCombatSetup(
             "Player", 100, 100, startingSpeed, Map.of(), realm1BaseQiDraw, List.of(basicAttack), List.of()
@@ -797,10 +818,10 @@ class CombatEncounterLingeringAndAITest {
         );
         assertEquals(2, session.participants().size());
         assertEquals(1, session.player().activeAbilities().size());
-        assertEquals("basic_attack", session.player().activeAbilities().get(0).id());
+        assertEquals("basic_1_attack", session.player().activeAbilities().get(0).id());
         assertTrue(session.player().passiveAbilities().isEmpty());
         assertEquals(1, session.participant(1).activeAbilities().size());
-        assertEquals("basic_attack", session.participant(1).activeAbilities().get(0).id());
+        assertEquals("basic_1_attack", session.participant(1).activeAbilities().get(0).id());
         assertTrue(session.participant(1).passiveAbilities().isEmpty());
 
         session.startCombat();
@@ -812,7 +833,7 @@ class CombatEncounterLingeringAndAITest {
                 while (session.outcome() == CombatOutcome.ONGOING
                     && session.phase() == CombatPhase.AWAITING_PLAYER_ACTION
                     && session.player().qiPool().total() > 0) {
-                    session.activatePlayerAbility("basic_attack", 1);
+                    session.activatePlayerAbility("basic_1_attack", 1);
                 }
                 if (session.outcome() == CombatOutcome.ONGOING && session.phase() == CombatPhase.AWAITING_PLAYER_ACTION) {
                     session.endPlayerTurn();

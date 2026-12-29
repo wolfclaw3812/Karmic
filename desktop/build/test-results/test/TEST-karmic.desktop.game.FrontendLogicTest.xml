@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="karmic.desktop.game.FrontendLogicTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-29T03:14:09.837Z" hostname="CZHONG" time="0.076">
+  <properties/>
+  <testcase name="qiPlannerAutoPicksMostPlentifulQiAndValidatesManualSwaps()" classname="karmic.desktop.game.FrontendLogicTest" time="0.004"/>
+  <testcase name="abilityDescriberShowsBonusConditionsOnlyWhenExpanded(Path)" classname="karmic.desktop.game.FrontendLogicTest" time="0.021"/>
+  <testcase name="abilityDescriberShowsCurrentEffectsOnCardsAndOriginalWithScalingsWhenExpanded(Path)" classname="karmic.desktop.game.FrontendLogicTest" time="0.01"/>
+  <testcase name="turnOrderPreviewReplaysGaugeWithTieBreaks()" classname="karmic.desktop.game.FrontendLogicTest" time="0.007"/>
+  <testcase name="attackEstimateAppliesStrengthSharpnessFerocityWeakAndVulnerable()" classname="karmic.desktop.game.FrontendLogicTest" time="0.0"/>
+  <testcase name="languageFollowsSettingThenSystemThenEnglish()" classname="karmic.desktop.game.FrontendLogicTest" time="0.001"/>
+  <testcase name="settingsRoundTripAndFallBackToDefaultsWhenMissingOrCorrupt(Path)" classname="karmic.desktop.game.FrontendLogicTest" time="0.03"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

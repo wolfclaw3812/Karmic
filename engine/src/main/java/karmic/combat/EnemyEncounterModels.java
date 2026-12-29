@@ -2,6 +2,7 @@ package karmic.combat;
 
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.Element;
+import karmic.engine.EngineContracts.SpiritCategory;
 
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,20 @@ public final class EnemyEncounterModels {
             }
             if (enemyId < 1) {
                 throw new IllegalArgumentException("enemyId must be >= 1, got: " + enemyId);
+            }
+        }
+    }
+
+    /**
+     * Per-floor enemy encounter identity, scoped to a floor pool file and its encounter ID.
+     */
+    public record EnemyEncounterKey(int floor, int id) {
+        public EnemyEncounterKey {
+            if (floor < 1) {
+                throw new IllegalArgumentException("floor must be >= 1, got: " + floor);
+            }
+            if (id < 1) {
+                throw new IllegalArgumentException("id must be >= 1, got: " + id);
             }
         }
     }
@@ -215,7 +230,9 @@ public final class EnemyEncounterModels {
         Map<Element, Integer> spiritRoots,
         int baseQiDrawCount,
         List<Ability> activeAbilities,
-        List<Ability> passiveAbilities
+        List<Ability> passiveAbilities,
+        Map<SpiritCategory, Integer> spiritStacks,
+        Map<String, Double> abilityPotencyBonusPercent
     ) {
         public PlayerCombatSetup {
             Objects.requireNonNull(name, "name must not be null");
@@ -234,6 +251,34 @@ public final class EnemyEncounterModels {
             spiritRoots = spiritRoots == null ? Map.of() : Map.copyOf(spiritRoots);
             activeAbilities = activeAbilities == null ? List.of() : List.copyOf(activeAbilities);
             passiveAbilities = passiveAbilities == null ? List.of() : List.copyOf(passiveAbilities);
+            spiritStacks = spiritStacks == null ? Map.of() : Map.copyOf(spiritStacks);
+            abilityPotencyBonusPercent = abilityPotencyBonusPercent == null
+                ? Map.of()
+                : Map.copyOf(abilityPotencyBonusPercent);
+        }
+
+        public PlayerCombatSetup(
+            String name,
+            int currentHp,
+            int maxHp,
+            double speed,
+            Map<Element, Integer> spiritRoots,
+            int baseQiDrawCount,
+            List<Ability> activeAbilities,
+            List<Ability> passiveAbilities
+        ) {
+            this(
+                name,
+                currentHp,
+                maxHp,
+                speed,
+                spiritRoots,
+                baseQiDrawCount,
+                activeAbilities,
+                passiveAbilities,
+                Map.of(),
+                Map.of()
+            );
         }
     }
 }

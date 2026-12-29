@@ -1,0 +1,203 @@
+{
+  "entries": [
+    {
+      "id": 1,
+      "name": "Pair of Dogs",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 15
+        },
+        {
+          "slot": 2,
+          "enemyID": 15
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 2,
+      "name": "Farmer",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 3
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 3,
+      "name": "Sword Dummy",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 5
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 4,
+      "name": "Crossbowman",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 21
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 5,
+      "name": "Beginner Cultivator",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 22
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 6,
+      "name": "Unlucky Fool",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 1
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 7,
+      "name": "Wandering Swordsman",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 2
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 8,
+      "name": "Sword Rack",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 6
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 9,
+      "name": "Hunter",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 7
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 10,
+      "name": "Fortune",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 8
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 11,
+      "name": "Minor Beast",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 9
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 12,
+      "name": "Formation Salvager",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 23
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 13,
+      "name": "Crag Turtle",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 24
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 14,
+      "name": "Ember Wisp",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 25
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 15,
+      "name": "Talisman Peddler",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 26
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    }
+  ]
+}

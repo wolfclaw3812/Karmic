@@ -24,6 +24,7 @@ import karmic.engine.EngineContracts.HybridScalingMode;
 import karmic.engine.EngineContracts.HybridStackLossRule;
 import karmic.engine.EngineContracts.PreviousAbilityCondition;
 import karmic.engine.EngineContracts.PreviousAbilityConditionType;
+import karmic.engine.EngineContracts.UseCondition;
 import karmic.engine.EngineContracts.QiCostTerm;
 import karmic.engine.EngineContracts.TargetingRule;
 import karmic.engine.GameRandom;
@@ -943,6 +944,95 @@ class CombatTurnAndDamageResolutionTest {
     }
 
     @Test
+    void abilityUseConditionsEnforceOncePerTurnOncePerCombatAndFirstActionOnly() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability onceTurn = new Ability("once_turn", "Once Turn", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("defend", Map.of("amount", 2))),
+            null, null, Set.of(UseCondition.ONCE_PER_TURN));
+        Ability onceCombat = new Ability("once_combat", "Once Combat", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("defend", Map.of("amount", 3))),
+            null, null, Set.of(UseCondition.ONCE_PER_COMBAT));
+        Ability opener = new Ability("opener", "Opener", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("defend", Map.of("amount", 4))),
+            null, null, Set.of(UseCondition.FIRST_ACTION_ONLY));
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0,
+            List.of(onceTurn, onceCombat, opener), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Use Conditions Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(16L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // Opener works as first action, then fails on second action.
+        session.activatePlayerAbility("opener", null);
+        assertThrows(IllegalStateException.class, () -> session.activatePlayerAbility("opener", null));
+
+        // once_per_turn works once this turn, fails second time same turn.
+        session.activatePlayerAbility("once_turn", null);
+        assertThrows(IllegalStateException.class, () -> session.activatePlayerAbility("once_turn", null));
+
+        // once_per_combat works once, fails second time.
+        session.activatePlayerAbility("once_combat", null);
+        assertThrows(IllegalStateException.class, () -> session.activatePlayerAbility("once_combat", null));
+
+        // Next player turn: once_per_turn resets, once_per_combat remains blocked.
+        session.endPlayerTurn();
+        session.activatePlayerAbility("once_turn", null);
+        assertThrows(IllegalStateException.class, () -> session.activatePlayerAbility("once_combat", null));
+        assertThrows(IllegalStateException.class, () -> session.activatePlayerAbility("opener", null));
+    }
+
+    @Test
+    void playerFrontendQueriesReportUseLimitsTargetsAndBonusConditionsWithoutSideEffects() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability poke = new Ability("poke", "Poke", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("effect_damage", Map.of("amount", 1))));
+        Ability followUp = new Ability("follow_up", "Follow Up", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ENEMIES),
+            List.of(new EffectInvocation("attack", Map.of("amount", 2), null,
+                new BonusConditionGroup(ConditionCombinator.OR, List.of(
+                    new PreviousAbilityCondition(PreviousAbilityConditionType.ID_EQUALS, "poke")
+                )))));
+        Ability onceTurn = new Ability("once_turn", "Once Turn", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("defend", Map.of("amount", 2))),
+            null, null, Set.of(UseCondition.ONCE_PER_TURN));
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0, List.of(poke, followUp, onceTurn), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Frontend Queries", 10, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(5L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        assertEquals(List.of(List.of(1), List.of(2)), session.playerTargetOptions("poke"));
+        assertFalse(session.playerBonusConditionsSatisfied("follow_up", null));
+        assertTrue(session.isPlayerAbilityWithinUseLimits("once_turn"));
+        int hpBefore = session.participant(1).currentHp();
+
+        session.activatePlayerAbility("poke", 1);
+        assertTrue(session.playerBonusConditionsSatisfied("follow_up", null));
+        assertEquals(hpBefore - 1, session.participant(1).currentHp());
+
+        session.activatePlayerAbility("once_turn", null);
+        assertFalse(session.isPlayerAbilityWithinUseLimits("once_turn"));
+        assertEquals(List.of(), session.playerTargetOptions("not_equipped"));
+    }
+
+    @Test
     void transferRandomDebuffMovesOnlyNegativeStatusesAndPrefersCardEnemyTarget() {
         EffectRegistries registries = new EffectRegistries();
         registries.initialize(BuiltInCombatEffects.defaultDefinitions());
@@ -1229,5 +1319,558 @@ class CombatTurnAndDamageResolutionTest {
         assertEquals(CombatOutcome.VICTORY, session.outcome());
         List<CombatPresentationEvent> events = session.presentationEvents();
         assertInstanceOf(CombatPresentationEvent.CombatEnded.class, events.get(events.size() - 1));
+    }
+
+    @Test
+    void participantCountersTrackHealthHealedDamageDealtAndAttacksMadeForTurnAndCombat() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability doubleStrike = new Ability(
+            "double_strike", "Double Strike", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(
+                EffectInvocation.of("attack", Map.of("amount", 4)),
+                EffectInvocation.of("attack", Map.of("amount", 4))
+            )
+        );
+        Ability cleave = new Ability(
+            "cleave", "Cleave", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ENEMIES),
+            List.of(EffectInvocation.of("attack", Map.of("amount", 5)))
+        );
+        Ability effectHit = new Ability(
+            "effect_hit", "Effect Hit", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("effect_damage", Map.of("amount", 6)))
+        );
+        Ability directLoss = new Ability(
+            "direct_loss", "Direct Loss", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("direct_hp", Map.of("amount", -5)))
+        );
+        Ability poison = new Ability(
+            "poison_hit", "Poison", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("apply_status", Map.of("statusId", "poison", "stacks", 3)))
+        );
+        Ability healSelf = new Ability(
+            "heal_self", "Heal Self", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("direct_hp", Map.of("amount", 10)))
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 95, 100, 100.0, Map.of(), 0,
+            List.of(doubleStrike, cleave, effectHit, directLoss, poison, healSelf), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Counters Test", 10, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(21L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // Enemy 1 has 5 Block: doubleStrike (4 + 4) -> 4 blocked, then 1 blocked + 3 HP damage. Counts as 1 attack cast.
+        session.participant(1).setBlock(5);
+        session.activatePlayerAbility("double_strike", 1);
+        assertEquals(1, session.player().attacksMadeThisTurn());
+        assertEquals(1, session.player().attacksMadeThisCombat());
+        assertEquals(3, session.player().damageDealtThisTurn());
+        assertEquals(3, session.player().damageDealtThisCombat());
+
+        // AoE cleave (5 to both enemies) -> +10 HP damage, counts as 1 attack cast (total 2).
+        session.activatePlayerAbility("cleave", null);
+        assertEquals(2, session.player().attacksMadeThisTurn());
+        assertEquals(13, session.player().damageDealtThisTurn());
+
+        // Effect damage of 6 into 4 Block -> +2 HP damage, does NOT count as an attack.
+        session.participant(2).setBlock(4);
+        session.activatePlayerAbility("effect_hit", 2);
+        assertEquals(2, session.player().attacksMadeThisTurn());
+        assertEquals(15, session.player().damageDealtThisTurn());
+
+        // Completely blocked Effect damage -> +0 damage dealt.
+        session.participant(2).setBlock(10);
+        session.activatePlayerAbility("effect_hit", 2);
+        assertEquals(15, session.player().damageDealtThisTurn());
+
+        // Direct HP loss and Poison do NOT increment damageDealt or attacksMade.
+        session.activatePlayerAbility("direct_loss", 1);
+        session.activatePlayerAbility("poison_hit", 1);
+        assertEquals(2, session.player().attacksMadeThisTurn());
+        assertEquals(15, session.player().damageDealtThisTurn());
+
+        // Heal 10 at 95/100 HP (partial overheal) + Heal 10 at 100/100 HP (full overheal) -> 20 attempted health healed.
+        session.activatePlayerAbility("heal_self", null);
+        session.activatePlayerAbility("heal_self", null);
+        assertEquals(20, session.player().healthHealedThisTurn());
+        assertEquals(20, session.player().healthHealedThisCombat());
+
+        // Advance to player's next turn: ThisTurn counters reset to 0, ThisCombat counters persist.
+        session.endPlayerTurn();
+        while (session.phase() == CombatSnapshot.CombatPhase.ENEMY_TURN) {
+            session.executeCurrentEnemyTurn();
+        }
+        assertEquals(CombatSnapshot.CombatPhase.AWAITING_PLAYER_ACTION, session.phase());
+        assertEquals(0, session.player().healthHealedThisTurn());
+        assertEquals(0, session.player().damageDealtThisTurn());
+        assertEquals(0, session.player().attacksMadeThisTurn());
+        assertEquals(20, session.player().healthHealedThisCombat());
+        assertEquals(15, session.player().damageDealtThisCombat());
+        assertEquals(2, session.player().attacksMadeThisCombat());
+    }
+
+    @Test
+    void scaledEffectSupportsSelfTargetAllEnemiesMetricsPercentMultiplierBaseAndCap() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        // 1. Attack scaled from SELF BLOCK at 150% (e.g., 10 block -> 15 damage)
+        Ability blockBash = new Ability(
+            "block_bash", "Block Bash", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(
+                new EffectInvocation("defend", Map.of("amount", 10), EffectTargeting.SELF),
+                EffectInvocation.of("scaled_effect", Map.of(
+                    "effect", "attack",
+                    "source", "SELF",
+                    "metric", "BLOCK",
+                    "percent", 150
+                ))
+            )
+        );
+        // 2. Effect damage scaled from TARGET NEGATIVE_STATUS_TYPES with base + multiplier + cap
+        Ability agonyBurst = new Ability(
+            "agony_burst", "Agony Burst", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.ALL_ENEMIES),
+            List.of(
+                EffectInvocation.of("scaled_effect", Map.of(
+                    "effect", "effect_damage",
+                    "source", "TARGET",
+                    "metric", "NEGATIVE_STATUS_TYPES",
+                    "multiplier", 4,
+                    "base", 2,
+                    "cap", 8
+                ))
+            )
+        );
+        // 3. Defend scaled from SELF TOTAL_QI at 2x multiplier
+        Ability qiGuard = new Ability(
+            "qi_guard", "Qi Guard", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(
+                EffectInvocation.of("scaled_effect", Map.of(
+                    "effect", "defend",
+                    "source", "SELF",
+                    "metric", "TOTAL_QI",
+                    "multiplier", 2
+                ))
+            )
+        );
+        // 4. Direct HP loss scaled from SELF MAX_HP at -15% (100 * -0.15 = -15 HP)
+        Ability bloodCost = new Ability(
+            "blood_cost", "Blood Cost", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(
+                EffectInvocation.of("scaled_effect", Map.of(
+                    "effect", "direct_hp",
+                    "source", "SELF",
+                    "metric", "MAX_HP",
+                    "percent", -15
+                ))
+            )
+        );
+        // 5. Apply status scaled from ALL_ENEMIES STATUS_STACKS using metricStatusId
+        Ability spreadPoison = new Ability(
+            "spread_poison", "Spread Poison", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(
+                EffectInvocation.of("scaled_effect", Map.of(
+                    "effect", "apply_status",
+                    "statusId", "weak",
+                    "source", "ALL_ENEMIES",
+                    "metric", "STATUS_STACKS",
+                    "metricStatusId", "poison",
+                    "percent", 50
+                ))
+            )
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0,
+            List.of(blockBash, agonyBurst, qiGuard, bloodCost, spreadPoison), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Scaled Effect Test", 10, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(31L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // 1. Gain 10 block, then attack for 150% = 15 damage.
+        session.activatePlayerAbility("block_bash", 1);
+        assertEquals(10, session.player().block());
+        assertEquals(85, session.participant(1).currentHp());
+
+        // 2. Enemy 1 has 1 negative status (poison), Enemy 2 has 2 (poison + vulnerable):
+        //    Enemy 1 takes 2 + 1*4 = 6; Enemy 2 takes min(8, 2 + 2*4) = 8 (capped).
+        session.participant(1).statusesInternal().put("poison", new CombatParticipant.ActiveStatus("poison", karmic.engine.EngineContracts.StatusPolarity.NEGATIVE, 3));
+        session.participant(2).statusesInternal().put("poison", new CombatParticipant.ActiveStatus("poison", karmic.engine.EngineContracts.StatusPolarity.NEGATIVE, 3));
+        session.participant(2).statusesInternal().put("vulnerable", new CombatParticipant.ActiveStatus("vulnerable", karmic.engine.EngineContracts.StatusPolarity.NEGATIVE, 1));
+        session.activatePlayerAbility("agony_burst", null);
+        assertEquals(79, session.participant(1).currentHp());
+        assertEquals(92, session.participant(2).currentHp());
+
+        // 3. Give player 3 total Qi -> qiGuard adds 6 block (10 -> 16).
+        session.player().qiPool().gain(Element.FIRE, 2);
+        session.player().qiPool().gain(Element.WATER, 1);
+        session.activatePlayerAbility("qi_guard", null);
+        assertEquals(16, session.player().block());
+
+        // 4. bloodCost deals -15% of 100 max HP = -15 direct HP (100 -> 85).
+        session.activatePlayerAbility("blood_cost", null);
+        assertEquals(85, session.player().currentHp());
+
+        // 5. Total enemy poison = 3 + 3 = 6; 50% = 3 weak applied to target enemy 1.
+        session.activatePlayerAbility("spread_poison", 1);
+        assertEquals(3, session.participant(1).status("weak").stacks());
+    }
+
+    @Test
+    void pierceIgnoresBlockAndGuardbreakDoublesBlockDamageEachConsumingOneStack() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability applyPierce = new Ability(
+            "apply_pierce", "Apply Pierce", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("apply_lingering", Map.of("lingeringId", "pierce", "stacks", 2)))
+        );
+        Ability applyGuardbreak = new Ability(
+            "apply_guardbreak", "Apply Guardbreak", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("apply_lingering", Map.of("lingeringId", "guardbreak", "stacks", 2)))
+        );
+        Ability strike10 = new Ability(
+            "strike_10", "Strike 10", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("attack", Map.of("amount", 10)))
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0,
+            List.of(applyPierce, applyGuardbreak, strike10), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Pierce & Guardbreak", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(41L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // Pierce (2 stacks): enemy has 25 Block, 10 Attack ignores Block -> 10 HP damage, Block stays 25, Pierce drops 2 -> 1.
+        session.participant(1).setBlock(25);
+        session.activatePlayerAbility("apply_pierce", null);
+        session.activatePlayerAbility("strike_10", 1);
+        assertEquals(25, session.participant(1).block());
+        assertEquals(90, session.participant(1).currentHp());
+        int pierceStacks = session.player().lingeringEffects().stream()
+            .filter(e -> e.effectId().equals("pierce"))
+            .findFirst().orElseThrow().stacks();
+        assertEquals(1, pierceStacks);
+
+        // Consume last Pierce stack -> Pierce expires.
+        session.activatePlayerAbility("strike_10", 1);
+        assertEquals(25, session.participant(1).block());
+        assertEquals(80, session.participant(1).currentHp());
+        assertTrue(session.player().lingeringEffects().stream().noneMatch(e -> e.effectId().equals("pierce")));
+
+        // Guardbreak (2 stacks): enemy has 14 Block, 10 Attack deals 20 damage to Block (14 -> 0),
+        // leaving 3 HP damage (80 -> 77), and Guardbreak drops 2 -> 1.
+        session.participant(1).setBlock(14);
+        session.activatePlayerAbility("apply_guardbreak", null);
+        session.activatePlayerAbility("strike_10", 1);
+        assertEquals(0, session.participant(1).block());
+        assertEquals(77, session.participant(1).currentHp());
+        int guardbreakStacks = session.player().lingeringEffects().stream()
+            .filter(e -> e.effectId().equals("guardbreak"))
+            .findFirst().orElseThrow().stacks();
+        assertEquals(1, guardbreakStacks);
+
+        // Guardbreak with 0 Block does NOT double HP damage (10 Attack -> 10 HP damage: 77 -> 67), and Guardbreak expires.
+        session.activatePlayerAbility("strike_10", 1);
+        assertEquals(67, session.participant(1).currentHp());
+        assertTrue(session.player().lingeringEffects().stream().noneMatch(e -> e.effectId().equals("guardbreak")));
+    }
+
+    @Test
+    void scaledEffectExtensionsCoverConsumeRepeatHpDiffMaxEnemyLossAndEventAmount() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        // Block-loss aura: on ON_BLOCK_LOST, deal 50% of EVENT_AMOUNT as effect_damage to enemy.
+        HybridLingeringDefinition blockLostAura = new HybridLingeringDefinition(
+            CombatEvents.ON_BLOCK_LOST,
+            2,
+            HybridScalingMode.FIXED,
+            HybridStackLossRule.onTrigger(1),
+            List.of(new HybridChildEffect(
+                "scaled_effect",
+                Map.of("effect", "effect_damage", "source", "SELF", "metric", "EVENT_AMOUNT", "percent", 50),
+                HybridChildTargeting.ALL_ENEMIES
+            ))
+        );
+        Ability setupBlock = new Ability(
+            "setup_block", "Setup Block", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(
+                EffectInvocation.of("defend", Map.of("amount", 10)),
+                EffectInvocation.hybrid(blockLostAura, EffectTargeting.SELF, null),
+                new EffectInvocation(
+                    "scaled_effect",
+                    Map.of(
+                        "effect", "apply_lingering",
+                        "lingeringId", "sharpness",
+                        "source", "SELF",
+                        "metric", "BLOCK",
+                        "multiplier", 1.5,
+                        "consumeMetric", true
+                    ),
+                    EffectTargeting.SELF
+                )
+            )
+        );
+        Ability hpDiffBlock = new Ability(
+            "hp_diff_block", "HP Diff Block", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(new EffectInvocation(
+                "scaled_effect",
+                Map.of("effect", "defend", "source", "TARGET", "metric", "CURRENT_HP_DIFF", "percent", 100),
+                EffectTargeting.SELF
+            ))
+        );
+        Ability echoMaxLoss = new Ability(
+            "echo_loss", "Echo Loss", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(new EffectInvocation(
+                "scaled_effect",
+                Map.of("effect", "modify_max_hp", "source", "SELF", "metric", "MAX_ENEMY_HP_LOSS", "percent", 100),
+                EffectTargeting.SELF
+            ))
+        );
+        Ability spiritBarrage = new Ability(
+            "spirit_barrage", "Spirit Barrage", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of(
+                "scaled_effect",
+                Map.of(
+                    "effect", "attack",
+                    "base", 4,
+                    "source", "SELF",
+                    "metric", "ADAMANCE",
+                    "multiplier", 1.0,
+                    "repeatMetric", "TRANSCENDANCE",
+                    "repeatMultiplier", 0.5
+                )
+            ))
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 40, 50, 100.0, Map.of(), 0,
+            List.of(setupBlock, hpDiffBlock, echoMaxLoss, spiritBarrage), List.of(),
+            Map.of(
+                karmic.engine.EngineContracts.SpiritCategory.ADAMANCE, 6,
+                karmic.engine.EngineContracts.SpiritCategory.TRANSCENDANCE, 4
+            ),
+            Map.of("spirit_barrage", 50.0) // 1.5x card potency!
+        );
+        EnemyTemplate weakEnemy = new EnemyTemplate(1, "Minion", 20, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyTemplate bossEnemy = new EnemyTemplate(2, "Boss", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Scaling Suite", 10, List.of(new EnemySpawn(1, 1), new EnemySpawn(2, 2)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(99L), player, encounter,
+            Map.of(1, weakEnemy, 2, bossEnemy)
+        );
+        session.startCombat();
+
+        // 1. Gain 10 Block -> consumeMetric converts 10 Block into 15 sharpness, sets Block to 0,
+        // and fires ON_BLOCK_LOST(10) -> deals 5 effect_damage to both enemies!
+        session.activatePlayerAbility("setup_block", null);
+        assertEquals(0, session.player().block());
+        assertEquals(15, session.player().lingeringStacks("sharpness"));
+        assertEquals(15, session.participant(1).currentHp());
+        assertEquals(95, session.participant(2).currentHp());
+
+        // 2. CURRENT_HP_DIFF with source=TARGET and targeting=SELF reads chosen target (entity 2: |40 - 95| = 55 Block).
+        session.activatePlayerAbility("hp_diff_block", 2);
+        assertEquals(55, session.player().block());
+
+        // 3. Spirit barrage on entity 1 (15 HP): base (4 + 6 Adamance) = 10, * 1.5 potency = 15 (+15 sharpness on hit 1 = 30),
+        // defeats entity 1 (which lost 15 remaining HP -> maxSingleEnemyHpLoss = 15), and records spirit_barrage kill!
+        session.activatePlayerAbility("spirit_barrage", 1);
+        assertFalse(session.participant(1).isAlive());
+        assertEquals(15, session.maxSingleEnemyHpLoss());
+        assertTrue(session.abilitiesThatDefeatedEnemy().contains("spirit_barrage"));
+
+        // 4. Echo Loss reads MAX_ENEMY_HP_LOSS (15) even after entity 1 is dead -> player maxHp 50 -> 65.
+        session.activatePlayerAbility("echo_loss", null);
+        assertEquals(65, session.player().maxHp());
+
+        // 5. Spirit barrage on entity 2 (95 HP): Transcendance=4 * 0.5 = 2 extra repeats (3 total hits) of (4+6)*1.5 = 15 = 45 damage -> 50 HP!
+        session.activatePlayerAbility("spirit_barrage", 2);
+        assertEquals(50, session.participant(2).currentHp());
+    }
+
+    @Test
+    void attackToDrainTriggerTurnEffectsAndLiveBonusConditionsWorkTogether() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        HybridLingeringDefinition drainMaxHpAura = new HybridLingeringDefinition(
+            CombatEvents.ON_HP_DRAINED,
+            1,
+            HybridScalingMode.FIXED,
+            HybridStackLossRule.none(),
+            List.of(new HybridChildEffect(
+                "scaled_effect",
+                Map.of("effect", "modify_max_hp", "source", "SELF", "metric", "EVENT_AMOUNT", "percent", -100),
+                HybridChildTargeting.EVENT_TARGET
+            ))
+        );
+        Ability fireCreation = new Ability(
+            "fire_creation", "Fire Creation", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(
+                EffectInvocation.hybrid(drainMaxHpAura, EffectTargeting.SELF, null),
+                new EffectInvocation("apply_status", Map.of("statusId", "strength", "stacks", 3), EffectTargeting.SELF),
+                new EffectInvocation("apply_lingering", Map.of("lingeringId", "attack_to_drain", "stacks", 1), EffectTargeting.SELF),
+                EffectInvocation.of("attack", Map.of("amount", 7))
+            )
+        );
+        BonusConditionGroup needTwoFerocity = new BonusConditionGroup(
+            ConditionCombinator.OR,
+            List.of(new karmic.engine.EngineContracts.SelfHasLingeringCondition("ferocity", 2))
+        );
+        Ability bodySpell = new Ability(
+            "body_spell", "Body Spell", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(
+                new EffectInvocation("apply_status", Map.of("statusId", "poison", "stacks", 5), null, needTwoFerocity),
+                new EffectInvocation("trigger_turn_effects", Map.of("phase", "TURN_START", "statusId", "poison"), null, needTwoFerocity),
+                new EffectInvocation("remove_lingering", Map.of("lingeringId", "ferocity", "stacks", 2), EffectTargeting.SELF, needTwoFerocity)
+            )
+        );
+        Ability gainFerocity = new Ability(
+            "gain_ferocity", "Gain Ferocity", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("apply_lingering", Map.of("lingeringId", "ferocity", "stacks", 2)))
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 50, 50, 100.0, Map.of(), 0,
+            List.of(fireCreation, bodySpell, gainFerocity), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 60, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Drain & Conditions", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(12L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // Enemy has 20 Block; attack_to_drain converts (7 + 3 strength = 10) into Direct HP drain:
+        // Block stays 20, currentHp 60 -> 50, and ON_HP_DRAINED reduces maxHp 60 -> 50!
+        session.participant(1).setBlock(20);
+        session.activatePlayerAbility("fire_creation", 1);
+        assertEquals(20, session.participant(1).block());
+        assertEquals(50, session.participant(1).currentHp());
+        assertEquals(50, session.participant(1).maxHp());
+        assertEquals(0, session.player().lingeringStacks("attack_to_drain"));
+
+        // Without ferocity, body_spell skips all gated effects.
+        session.activatePlayerAbility("body_spell", 1);
+        assertEquals(0, session.participant(1).statusStacks("poison"));
+        assertEquals(50, session.participant(1).currentHp());
+
+        // With 2 ferocity, body_spell applies 5 poison, spends 2 ferocity, and immediately ticks poison (50 -> 45 HP, bypassing Block!).
+        session.activatePlayerAbility("gain_ferocity", null);
+        session.activatePlayerAbility("body_spell", 1);
+        assertEquals(0, session.player().lingeringStacks("ferocity"));
+        assertEquals(5, session.participant(1).statusStacks("poison"));
+        assertEquals(45, session.participant(1).currentHp());
+    }
+
+    @Test
+    void permanentMaxHpGrantsFlatMaxAndCurrentHpAndPersistsInCombatResolution() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        Ability permGain = new Ability(
+            "perm_gain", "Perm Gain", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("permanent_max_hp", Map.of("amount", 5)))
+        );
+        Ability tempGain = new Ability(
+            "temp_gain", "Temp Gain", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("modify_max_hp", Map.of("amount", 5)))
+        );
+        Ability enemyBuff = new Ability(
+            "enemy_buff", "Enemy Buff", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("permanent_max_hp", Map.of("amount", 4)))
+        );
+        Ability finisher = new Ability(
+            "finisher", "Finisher", AbilityType.ACTIVE, List.of(),
+            Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("attack", Map.of("amount", 50)))
+        );
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 30, 50, 100, Map.of(), 0,
+            List.of(permGain, tempGain, enemyBuff, finisher), List.of(),
+            Map.of(), Map.of("perm_gain", 100.0, "temp_gain", 100.0)
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 20, 10, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Perm Max HP", 1, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(9L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // permanent_max_hp is flat (ignores +100% potency) and raises both maxHp and currentHp.
+        session.activatePlayerAbility("perm_gain", null);
+        assertEquals(55, session.player().maxHp());
+        assertEquals(35, session.player().currentHp());
+        assertEquals(5, session.permanentPlayerMaxHpGain());
+
+        // Temporary modify_max_hp scales with potency (+10), does not heal, and does not add to permanentPlayerMaxHpGain.
+        session.activatePlayerAbility("temp_gain", null);
+        assertEquals(65, session.player().maxHp());
+        assertEquals(35, session.player().currentHp());
+        assertEquals(5, session.permanentPlayerMaxHpGain());
+
+        // permanent_max_hp on an enemy raises enemy max+current HP without affecting player's permanent gain.
+        session.activatePlayerAbility("enemy_buff", 1);
+        assertEquals(24, session.participant(1).maxHp());
+        assertEquals(24, session.participant(1).currentHp());
+        assertEquals(5, session.permanentPlayerMaxHpGain());
+
+        session.activatePlayerAbility("finisher", 1);
+        karmic.run.CombatResolution resolution = session.toCombatResolution();
+        assertTrue(resolution.victory());
+        assertEquals(35, resolution.resultingHp());
+        assertEquals(5, resolution.permanentMaxHpDelta());
+        assertTrue(resolution.abilitiesThatDefeatedEnemy().contains("finisher"));
+    }
+
+    @Test
+    void tempAbilitiesJsonLoadsCleanlyWithZeroInvalidEntries(@TempDir Path tempDir) throws IOException {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+        WarningLog warningLog = new WarningLog(tempDir.resolve("warnings.log"));
+        karmic.data.ContentLoader loader = new karmic.data.ContentLoader(warningLog);
+        karmic.data.ContentLoadResult<Ability> loaded = loader.loadAbilities(
+            Path.of("..", "temp_abilities.json").normalize().toFile().exists()
+                ? Path.of("..", "temp_abilities.json").normalize()
+                : Path.of("temp_abilities.json"),
+            registries.ability()
+        );
+        assertEquals(List.of(), loaded.invalidEntries(), () -> "Invalid abilities: " + loaded.invalidEntries());
+        assertEquals(91, loaded.validEntries().size());
     }
 }

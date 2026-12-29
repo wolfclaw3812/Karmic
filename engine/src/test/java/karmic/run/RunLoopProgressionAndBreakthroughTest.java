@@ -149,7 +149,15 @@ final class RunLoopProgressionAndBreakthroughTest {
         RunSession session = createSession(99L, config, meta, 50, 10);
 
         session.addCultivationPoints(450);
-        int count = session.breakthroughAll();
+        int count = 0;
+        while (session.canBreakthrough()) {
+            session.breakthrough();
+            count++;
+            if (session.phase() == RunPhase.AWAITING_REWARD_CLAIM) {
+                assertEquals(RewardQuality.EXCEPTIONAL, session.pendingRewardOffering().orElseThrow().quality());
+                session.declineRewards();
+            }
+        }
 
         assertEquals(4, count);
         assertEquals(5, session.realm().level());
@@ -164,6 +172,220 @@ final class RunLoopProgressionAndBreakthroughTest {
         assertEquals(5, offering.realm());
         assertEquals(RewardQuality.LOW, offering.quality());
         assertTrue(offering.choices().stream().allMatch(r -> r.id().startsWith("r5_low_")));
+    }
+
+    @Test
+    void standaloneBreakthroughRewardsDecoupleClaimFromNodeCompletionAndGateNextBreakthrough() {
+        Map<NodeCategory, Integer> onlyRecovery = Map.of(
+            NodeCategory.COMBAT, 0,
+            NodeCategory.BOUNTY, 0,
+            NodeCategory.ENCOUNTER, 0,
+            NodeCategory.RECOVERY, 100
+        );
+        RunConfig config = new RunConfig(
+            7,
+            FloorMapGenerator.MapConfig.standard(),
+            onlyRecovery,
+            10,
+            5,
+            100,
+            20,
+            List.of(100, 200, 300, 400)
+        );
+        MetaProgressionState meta = new MetaProgressionState(new UpgradeTree(List.of()));
+
+        Map<Element, Integer> roots = new EnumMap<>(Element.class);
+        for (Element e : Element.values()) {
+            roots.put(e, 10);
+        }
+        Map<String, Ability> abilities = Map.of(
+            "a1", active("a1"),
+            "a2", active("a2"),
+            "ex2_1", active("ex2_1"),
+            "ex2_2", active("ex2_2"),
+            "ex3_1", active("ex3_1"),
+            "ex3_2", active("ex3_2")
+        );
+        RewardPoolCatalog catalog = RewardPoolCatalog.builder()
+            .putPool(2, RewardQuality.EXCEPTIONAL, List.of(
+                new Reward("ex2_1", 10.0, ZERO_MODS),
+                new Reward("ex2_2", 10.0, ZERO_MODS)
+            ))
+            .putPool(3, RewardQuality.EXCEPTIONAL, List.of(
+                new Reward("ex3_1", 10.0, ZERO_MODS),
+                new Reward("ex3_2", 10.0, ZERO_MODS)
+            ))
+            .build();
+        InitializedRunState initialState = new InitializedRunState(
+            123L,
+            new Realm(1, 2, 0),
+            50,
+            50,
+            10.0,
+            roots,
+            0,
+            List.of(),
+            List.of(),
+            Set.of(),
+            List.of("a1", "a2"),
+            List.of(),
+            List.of()
+        );
+        RunSession session = new RunSession(
+            "run-breakthrough-reward",
+            initialState,
+            meta,
+            new GameRandom(123L),
+            config,
+            catalog,
+            abilities
+        );
+        int floorBefore = session.currentFloor();
+        int columnBefore = session.currentColumn();
+        String nodeBefore = session.currentNodeId();
+
+        // Enough cultivation for two breakthroughs (Realm 1 -> 2 -> 3), performed one at a time.
+        session.addCultivationPoints(250);
+        session.breakthrough();
+
+        assertEquals(2, session.realm().level());
+        assertEquals(RunPhase.AWAITING_REWARD_CLAIM, session.phase());
+        RewardSelector.RewardOffering r2Offering = session.pendingRewardOffering().orElseThrow();
+        assertEquals(2, r2Offering.realm());
+        assertEquals(RewardQuality.EXCEPTIONAL, r2Offering.quality());
+        assertFalse(session.canBreakthrough());
+        assertThrows(IllegalStateException.class, session::breakthrough);
+
+        // Claiming the standalone reward returns to BETWEEN_NODES without advancing map position.
+        Reward chosen = r2Offering.choices().get(0);
+        session.claimReward(chosen.id());
+        assertEquals(RunPhase.BETWEEN_NODES, session.phase());
+        assertTrue(session.pendingRewardOffering().isEmpty());
+        assertTrue(session.abilityLoadout().ownedAbilityIds().contains(chosen.id()));
+        assertEquals(floorBefore, session.currentFloor());
+        assertEquals(columnBefore, session.currentColumn());
+        assertEquals(nodeBefore, session.currentNodeId());
+
+        // Player can now manually trigger the second breakthrough.
+        assertTrue(session.canBreakthrough());
+        session.breakthrough();
+        assertEquals(3, session.realm().level());
+        assertEquals(RunPhase.AWAITING_REWARD_CLAIM, session.phase());
+        RewardSelector.RewardOffering r3Offering = session.pendingRewardOffering().orElseThrow();
+        assertEquals(3, r3Offering.realm());
+        assertEquals(RewardQuality.EXCEPTIONAL, r3Offering.quality());
+
+        // Declining the standalone reward also returns to BETWEEN_NODES without advancing map position.
+        session.declineRewards();
+        assertEquals(RunPhase.BETWEEN_NODES, session.phase());
+        assertTrue(session.pendingRewardOffering().isEmpty());
+        assertEquals(floorBefore, session.currentFloor());
+        assertEquals(columnBefore, session.currentColumn());
+        assertEquals(nodeBefore, session.currentNodeId());
+
+        // Empty standalone pool leaves the session cleanly in BETWEEN_NODES.
+        session.offerStandaloneRewards(RewardQuality.HIGH);
+        assertEquals(RunPhase.BETWEEN_NODES, session.phase());
+        assertTrue(session.pendingRewardOffering().isEmpty());
+    }
+
+    @Test
+    void difficultyModifiersMultiplyRunEndKarmaAndDestinyPointsMultiplicatively() {
+        List<karmic.meta.DifficultyModifierNode> mods = List.of(
+            new karmic.meta.DifficultyModifierNode(
+                "difficulty_1", "Tribulation I", "", 0,
+                List.of(new karmic.meta.UpgradeEffectInvocation(
+                    karmic.meta.PreRunUpgradeEffects.KARMA_REWARD_PERCENT, Map.of("percent", 0.20)
+                ))
+            ),
+            new karmic.meta.DifficultyModifierNode(
+                "difficulty_2", "Tribulation II", "", 0,
+                List.of(new karmic.meta.UpgradeEffectInvocation(
+                    karmic.meta.PreRunUpgradeEffects.KARMA_REWARD_PERCENT, Map.of("percent", 0.20)
+                ))
+            ),
+            new karmic.meta.DifficultyModifierNode(
+                "difficulty_3", "Tribulation III", "", 0,
+                List.of(new karmic.meta.UpgradeEffectInvocation(
+                    karmic.meta.PreRunUpgradeEffects.KARMA_REWARD_PERCENT, Map.of("percent", 0.20)
+                ))
+            )
+        );
+
+        // Base Karma on instant defeat at node 1: 0 node karma + 10 defeat karma + 0 cultivation conversion = 10.
+        assertDifficultyKarmaScaling(mods, Set.of(), 10, 0, 10);
+        assertDifficultyKarmaScaling(mods, Set.of("difficulty_1"), 10, 2, 12);
+        assertDifficultyKarmaScaling(mods, Set.of("difficulty_1", "difficulty_2"), 10, 4, 14);
+        assertDifficultyKarmaScaling(mods, Set.of("difficulty_1", "difficulty_2", "difficulty_3"), 10, 7, 17);
+        // Exact boundary: floor(5 * 1.2) = 6 (+1 bonus, no floating-point subtraction drift).
+        assertDifficultyKarmaScaling(mods, Set.of("difficulty_1"), 5, 1, 6);
+    }
+
+    private static void assertDifficultyKarmaScaling(
+        List<karmic.meta.DifficultyModifierNode> mods,
+        Set<String> activeModIds,
+        int baseDefeatKarma,
+        int expectedBonus,
+        int expectedTotal
+    ) {
+        Map<NodeCategory, Integer> onlyEncounter = Map.of(
+            NodeCategory.COMBAT, 0,
+            NodeCategory.BOUNTY, 0,
+            NodeCategory.ENCOUNTER, 100,
+            NodeCategory.RECOVERY, 0
+        );
+        RunConfig config = new RunConfig(
+            7,
+            FloorMapGenerator.MapConfig.standard(),
+            onlyEncounter,
+            0,
+            0,
+            0,
+            baseDefeatKarma,
+            List.of(100, 200, 300, 400)
+        );
+        UpgradeTree tree = new UpgradeTree(List.of(), mods);
+        MetaProgressionState meta = new MetaProgressionState(tree);
+        for (String id : activeModIds) {
+            meta.activateDifficultyModifier(id);
+        }
+
+        Map<Element, Integer> roots = new EnumMap<>(Element.class);
+        for (Element e : Element.values()) {
+            roots.put(e, 10);
+        }
+        InitializedRunState initialState = new InitializedRunState(
+            77L,
+            new Realm(1, 2, 0),
+            50,
+            50,
+            10.0,
+            roots,
+            0,
+            List.of(),
+            List.of(),
+            activeModIds,
+            List.of("a1", "a2"),
+            List.of(),
+            List.of()
+        );
+        RunSession session = new RunSession(
+            "run-diff-karma-" + activeModIds.size() + "-" + baseDefeatKarma,
+            initialState,
+            meta,
+            new GameRandom(77L),
+            config,
+            RewardPoolCatalog.builder().build(),
+            Map.of("a1", active("a1"), "a2", active("a2"))
+        );
+
+        session.enterNode(session.availableNextNodeIds().get(0));
+        session.resolveEncounter(EncounterResolution.instantDefeatOutcome());
+
+        assertEquals(expectedBonus, session.difficultyModifierKarmaAwarded());
+        assertEquals(expectedTotal, session.karmaEarnedInRun());
+        assertEquals(expectedTotal, meta.karmaPoints());
+        assertEquals(expectedTotal, meta.destinyPoints());
     }
 
     @Test
@@ -359,6 +581,12 @@ final class RunLoopProgressionAndBreakthroughTest {
                 "encounter": 20,
                 "recovery": 20
               },
+              "talent_rarity_weights": {
+                "common": 60,
+                "uncommon": 25,
+                "rare": 12,
+                "legendary": 3
+              },
               "base_talent_reroll_cost": 5,
               "base_root_reroll_cost": 2,
               "base_cultivation_points_per_node": 2,
@@ -454,5 +682,171 @@ final class RunLoopProgressionAndBreakthroughTest {
 
     private static Ability active(String id) {
         return Ability.withEffectIds(id, id, AbilityType.ACTIVE, List.of(karmic.engine.EngineContracts.QiCostTerm.any(1)), Set.of(TargetingRule.TARGET_ENEMY), List.of("e1"));
+    }
+
+    @Test
+    void spiritGlobalGrowthIsCappedPerCompletionAndIndividualPercentScalesAndClearsOnOverwrite() {
+        Map<NodeCategory, Integer> onlyCombat = Map.of(
+            NodeCategory.COMBAT, 100,
+            NodeCategory.BOUNTY, 0,
+            NodeCategory.ENCOUNTER, 0,
+            NodeCategory.RECOVERY, 0
+        );
+        RunConfig config = new RunConfig(
+            7,
+            new FloorMapGenerator.MapConfig(2, 2, 1, 1, 1, 1), // 2 columns -> column 2 is floor end node!
+            onlyCombat,
+            10,
+            5,
+            20,
+            0,
+            List.of(100, 200, 300, 400)
+        );
+
+        Ability sub1 = new Ability(
+            "sub_1", "Sub 1", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(), null, 1, Set.of(),
+            karmic.engine.EngineContracts.SpiritGrowthSpec.global(
+                karmic.engine.EngineContracts.SpiritCategory.SUBLIMITY,
+                karmic.engine.EngineContracts.SpiritGrowthEvent.ON_NODE_COMPLETED,
+                1
+            )
+        );
+        Ability sub2 = new Ability(
+            "sub_2", "Sub 2", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(), null, 1, Set.of(),
+            karmic.engine.EngineContracts.SpiritGrowthSpec.global(
+                karmic.engine.EngineContracts.SpiritCategory.SUBLIMITY,
+                karmic.engine.EngineContracts.SpiritGrowthEvent.ON_NODE_COMPLETED,
+                1
+            )
+        );
+        Ability transSeed = new Ability(
+            "trans_seed", "Trans Seed", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF), List.of(), null, 1, Set.of(),
+            karmic.engine.EngineContracts.SpiritGrowthSpec.global(
+                karmic.engine.EngineContracts.SpiritCategory.TRANSCENDANCE,
+                karmic.engine.EngineContracts.SpiritGrowthEvent.ON_FLOOR_COMPLETED,
+                1
+            )
+        );
+        Ability highSpirit = new Ability(
+            "high_spirit", "High Spirit", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY), List.of(), null, 4, Set.of(),
+            karmic.engine.EngineContracts.SpiritGrowthSpec.individualPercent(List.of(
+                new karmic.engine.EngineContracts.SpiritPercentTrigger(
+                    karmic.engine.EngineContracts.SpiritGrowthEvent.ON_COMBAT_COMPLETED, 8.0, null
+                ),
+                new karmic.engine.EngineContracts.SpiritPercentTrigger(
+                    karmic.engine.EngineContracts.SpiritGrowthEvent.ON_ENEMY_DEFEATED_BY_ABILITY, 12.0, null
+                ),
+                new karmic.engine.EngineContracts.SpiritPercentTrigger(
+                    karmic.engine.EngineContracts.SpiritGrowthEvent.ON_COMBAT_ENDED_ABOVE_HP_PERCENT, 15.0, 80.0
+                )
+            ))
+        );
+        Ability replacement = active("replacement");
+
+        Map<String, Ability> catalogAbilities = Map.of(
+            "sub_1", sub1,
+            "sub_2", sub2,
+            "trans_seed", transSeed,
+            "high_spirit", highSpirit,
+            "r_1", active("r_1"),
+            "r_2", active("r_2"),
+            "r_3", active("r_3"),
+            "r_4", active("r_4")
+        );
+        RewardPoolCatalog pool = RewardPoolCatalog.builder()
+            .putPool(4, RewardQuality.MEDIUM, List.of(
+                new Reward("r_1", 10.0, ZERO_MODS),
+                new Reward("r_2", 10.0, ZERO_MODS),
+                new Reward("r_3", 10.0, ZERO_MODS),
+                new Reward("r_4", 10.0, ZERO_MODS)
+            ))
+            .backupPool(List.of(new Reward("r_4", 10.0, ZERO_MODS)))
+            .build();
+
+        InitializedRunState init = new InitializedRunState(
+            77L,
+            RealmProgression.realmForLevel(4),
+            90,
+            100,
+            10.0,
+            Map.of(Element.METAL, 10, Element.WOOD, 10, Element.WATER, 10, Element.FIRE, 10, Element.EARTH, 10),
+            1000,
+            List.of(),
+            List.of(),
+            Set.of(),
+            List.of("sub_1", "sub_2", "trans_seed", "high_spirit"),
+            List.of(),
+            List.of()
+        );
+        RunSession session = new RunSession(
+            "spirit-run", init, new MetaProgressionState(new UpgradeTree(List.of())),
+            new GameRandom(77L), config, pool, catalogAbilities
+        );
+
+        // Node 1 (column 1): combat won at 85/100 HP (>= 80%), with high_spirit landing a defeat.
+        session.enterNode(session.availableNextNodeIds().getFirst());
+        session.resolveCombat(CombatResolution.victory(85, Set.of("high_spirit")));
+        // Combat completed: high_spirit gets 8% + 12% + 15% = 35%!
+        assertEquals(35.0, session.abilityPotencyBonusPercent("high_spirit"), 1e-9);
+        session.declineRewards();
+        // Node completed: TWO sublimity cards equipped, still capped at +1 Sublimity!
+        assertEquals(1, session.spiritStacks(karmic.engine.EngineContracts.SpiritCategory.SUBLIMITY));
+        assertEquals(0, session.spiritStacks(karmic.engine.EngineContracts.SpiritCategory.TRANSCENDANCE));
+
+        // Node 2: combat won at 50/100 HP (< 80%), then overwrite high_spirit at slot 3!
+        session.enterNode(session.availableNextNodeIds().getFirst());
+        session.resolveCombat(CombatResolution.victory(50));
+        assertEquals(43.0, session.abilityPotencyBonusPercent("high_spirit"), 1e-9);
+        String offeredId = session.pendingRewardOffering().orElseThrow().choices().getFirst().id();
+        session.claimReward(offeredId, 3);
+
+        // Overwriting high_spirit clears its individual bonus immediately.
+        assertEquals(0.0, session.abilityPotencyBonusPercent("high_spirit"), 1e-9);
+        assertEquals(2, session.spiritStacks(karmic.engine.EngineContracts.SpiritCategory.SUBLIMITY));
+
+        // Advance through any remaining nodes on Floor 1 until Floor 1 completes -> Transcendance ticks +1!
+        while (session.currentFloor() == 1) {
+            session.enterNode(session.availableNextNodeIds().getFirst());
+            session.resolveCombat(CombatResolution.victory(50));
+            if (session.phase() == RunPhase.AWAITING_REWARD_CLAIM) {
+                session.declineRewards();
+            }
+        }
+        assertEquals(1, session.spiritStacks(karmic.engine.EngineContracts.SpiritCategory.TRANSCENDANCE));
+        assertEquals(2, session.currentFloor());
+    }
+
+    @Test
+    void permanentMaxHpDeltaFromCombatPersistsForRestOfRunWithoutDoubleHealing() {
+        Map<NodeCategory, Integer> onlyCombat = Map.of(
+            NodeCategory.COMBAT, 100,
+            NodeCategory.BOUNTY, 0,
+            NodeCategory.ENCOUNTER, 0,
+            NodeCategory.RECOVERY, 0
+        );
+        RunConfig config = new RunConfig(
+            7,
+            FloorMapGenerator.MapConfig.standard(),
+            onlyCombat,
+            10,
+            5,
+            20,
+            0,
+            List.of(100, 300, 600, 1000)
+        );
+        MetaProgressionState meta = new MetaProgressionState(new UpgradeTree(List.of()));
+        RunSession session = createSession(99L, config, meta, 100, 1);
+
+        session.enterNode(session.availableNextNodeIds().getFirst());
+        session.resolveCombat(CombatResolution.victory(105, Set.of(), 10));
+        assertEquals(110, session.maxHp());
+        assertEquals(105, session.currentHp());
+        session.declineRewards();
+
+        // Temporary in-combat max HP (permanentMaxHpDelta == 0) does not persist and clamps resultingHp to run maxHp.
+        session.enterNode(session.availableNextNodeIds().getFirst());
+        session.resolveCombat(CombatResolution.victory(120));
+        assertEquals(110, session.maxHp());
+        assertEquals(110, session.currentHp());
     }
 }

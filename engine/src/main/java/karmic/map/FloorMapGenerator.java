@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntUnaryOperator;
 
 public final class FloorMapGenerator {
     public static final int STANDARD_TOTAL_FLOORS = 7;
@@ -20,6 +21,9 @@ public final class FloorMapGenerator {
     public static Map<NodeCategory, Integer> defaultCategoryWeights() {
         Map<NodeCategory, Integer> weights = new EnumMap<>(NodeCategory.class);
         for (NodeCategory category : NodeCategory.values()) {
+            if (category == NodeCategory.BOSS) {
+                continue;
+            }
             weights.put(category, 20);
         }
         return Map.copyOf(weights);
@@ -30,6 +34,9 @@ public final class FloorMapGenerator {
         Map<String, Integer> raw = variables.nodeCategoryWeights();
         Map<NodeCategory, Integer> weights = new EnumMap<>(NodeCategory.class);
         for (NodeCategory category : NodeCategory.values()) {
+            if (category == NodeCategory.BOSS) {
+                continue;
+            }
             Integer weight = raw.get(category.name().toLowerCase());
             if (weight == null) {
                 throw new IllegalArgumentException("Missing node category weight for: " + category);
@@ -45,14 +52,31 @@ public final class FloorMapGenerator {
         MapConfig config,
         Map<NodeCategory, Integer> categoryWeights
     ) {
+        return generateRunMaps(
+            totalFloors,
+            random,
+            config,
+            categoryWeights,
+            floor -> Integer.MAX_VALUE
+        );
+    }
+
+    public List<FloorMap> generateRunMaps(
+        int totalFloors,
+        GameRandom random,
+        MapConfig config,
+        Map<NodeCategory, Integer> categoryWeights,
+        IntUnaryOperator maxEventNodesByFloor
+    ) {
         if (totalFloors < 1) {
             throw new IllegalArgumentException("totalFloors must be at least 1");
         }
         Objects.requireNonNull(random, "random must not be null");
         Objects.requireNonNull(config, "config must not be null");
+        Objects.requireNonNull(maxEventNodesByFloor, "maxEventNodesByFloor must not be null");
         List<FloorMap> floors = new ArrayList<>(totalFloors);
         for (int floor = 1; floor <= totalFloors; floor++) {
-            floors.add(generate(floor, random, config, categoryWeights));
+            floors.add(generate(floor, random, config, categoryWeights, maxEventNodesByFloor.applyAsInt(floor)));
         }
         return List.copyOf(floors);
     }
@@ -75,11 +99,24 @@ public final class FloorMapGenerator {
         MapConfig config,
         Map<NodeCategory, Integer> categoryWeights
     ) {
+        return generate(floor, random, config, categoryWeights, Integer.MAX_VALUE);
+    }
+
+    public FloorMap generate(
+        int floor,
+        GameRandom random,
+        MapConfig config,
+        Map<NodeCategory, Integer> categoryWeights,
+        int maxEventNodes
+    ) {
         if (floor < 1 || floor > STANDARD_TOTAL_FLOORS) {
             throw new IllegalArgumentException("floor must be between 1 and " + STANDARD_TOTAL_FLOORS);
         }
         Objects.requireNonNull(random, "random must not be null");
         Objects.requireNonNull(config, "config must not be null");
+        if (maxEventNodes < 0) {
+            throw new IllegalArgumentException("maxEventNodes must be non-negative: " + maxEventNodes);
+        }
         Map<NodeCategory, Integer> validatedWeights = validateCategoryWeights(categoryWeights);
 
         int columnCount = random.nextInt(config.minColumns(), config.maxColumns() + 1);
@@ -104,8 +141,10 @@ public final class FloorMapGenerator {
             previousColumnSize = columnSize;
         }
 
+        capEventNodes(columns, validatedWeights, maxEventNodes, random);
+
         Node start = new Node("floor-" + floor + "-start", 0, 0, null);
-        Node end = new Node("floor-" + floor + "-end", columnCount + 1, 0, NodeCategory.COMBAT);
+        Node end = new Node("floor-" + floor + "-end", columnCount + 1, 0, NodeCategory.BOSS);
         Set<Edge> edges = new LinkedHashSet<>();
 
         for (Node node : columns.get(0)) {
@@ -132,6 +171,13 @@ public final class FloorMapGenerator {
             if (weight < 0) {
                 throw new IllegalArgumentException("Node category weight must be non-negative for " + category);
             }
+            if (category == NodeCategory.BOSS) {
+                if (weight > 0) {
+                    throw new IllegalArgumentException("BOSS category cannot have a positive weight for regular nodes");
+                }
+                normalized.put(category, 0);
+                continue;
+            }
             normalized.put(category, weight);
             totalWeight += weight;
         }
@@ -155,6 +201,56 @@ public final class FloorMapGenerator {
             }
         }
         throw new IllegalStateException("Weighted category sampling failed");
+    }
+
+    private static void capEventNodes(
+        List<List<Node>> columns,
+        Map<NodeCategory, Integer> validatedWeights,
+        int maxEventNodes,
+        GameRandom random
+    ) {
+        List<int[]> eventPositions = new ArrayList<>();
+        for (int colIdx = 0; colIdx < columns.size(); colIdx++) {
+            List<Node> column = columns.get(colIdx);
+            for (int nodeIdx = 0; nodeIdx < column.size(); nodeIdx++) {
+                if (column.get(nodeIdx).category() == NodeCategory.ENCOUNTER) {
+                    eventPositions.add(new int[] { colIdx, nodeIdx });
+                }
+            }
+        }
+        if (eventPositions.size() <= maxEventNodes) {
+            return;
+        }
+
+        Map<NodeCategory, Integer> nonEventWeights = new EnumMap<>(validatedWeights);
+        nonEventWeights.put(NodeCategory.ENCOUNTER, 0);
+        long fallbackTotalWeight = 0;
+        for (NodeCategory category : NodeCategory.values()) {
+            fallbackTotalWeight += nonEventWeights.get(category);
+        }
+        if (fallbackTotalWeight <= 0) {
+            throw new IllegalArgumentException(
+                "Cannot cap ENCOUNTER nodes to " + maxEventNodes
+                    + " when all non-ENCOUNTER category weights are 0"
+            );
+        }
+
+        int excess = eventPositions.size() - maxEventNodes;
+        for (int i = 0; i < excess; i++) {
+            int chosenIndex = i + random.nextInt(eventPositions.size() - i);
+            int[] chosen = eventPositions.get(chosenIndex);
+            eventPositions.set(chosenIndex, eventPositions.get(i));
+            eventPositions.set(i, chosen);
+
+            int colIdx = chosen[0];
+            int nodeIdx = chosen[1];
+            Node original = columns.get(colIdx).get(nodeIdx);
+            NodeCategory replacement = sampleCategory(random, nonEventWeights);
+            columns.get(colIdx).set(
+                nodeIdx,
+                new Node(original.id(), original.column(), original.index(), replacement)
+            );
+        }
     }
 
     private static void addLayerEdges(

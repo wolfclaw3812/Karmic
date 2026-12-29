@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karmic - Reward Pool Editor</title>
+<style>
+  :root { --bg:#12151c; --panel:#191e28; --panel-2:#212836; --border:#2e3748; --text:#e6ebf5; --muted:#93a1b8; --accent:#6aa6ff; --accent-2:#4f8cf0; --danger:#e55c6c; --ok:#4ec98f; --warn:#f0b857; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0; letter-spacing:.3px; }
+  button { background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 11px; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--accent-2); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.danger { border-color:#6b2b34; color:#ff9da8; }
+  button.small { padding:3px 7px; font-size:12px; }
+  input, select, textarea { background:#10131a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:5px 7px; font:inherit; font-size:13px; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  .row, .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .status-pill { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--panel-2); color:var(--muted); border:1px solid var(--border); }
+  .status-pill.ok { color:var(--ok); border-color:#275843; }
+  .status-pill.warn { color:var(--warn); border-color:#634d22; }
+  .layout { display:grid; grid-template-columns:250px minmax(0,1fr) 360px; flex:1; min-height:0; }
+  .sidebar { background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .sidebar-section { padding:10px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:6px; }
+  .sidebar-title { font-size:12px; font-weight:600; color:#cfe0ff; text-transform:uppercase; letter-spacing:.4px; }
+  .pool-list { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:4px; }
+  .pool-item { padding:6px 9px; text-align:left; border-radius:6px; border:1px solid transparent; background:var(--panel-2); cursor:pointer; font-size:12px; display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  .pool-item.active { border-color:var(--accent); background:#22304a; }
+  .pool-item .tag { font-size:10px; color:var(--muted); text-transform:uppercase; }
+  .main { overflow-y:auto; padding:16px 18px 40px; display:flex; flex-direction:column; gap:14px; min-height:0; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
+  .card h2 { margin:0; font-size:14px; color:#cfe0ff; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .roots-grid { display:grid; grid-template-columns:repeat(5,minmax(90px,1fr)); gap:8px; }
+  .field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .field label, .muted { font-size:12px; color:var(--muted); }
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { border-bottom:1px solid var(--border); padding:6px 5px; text-align:left; vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; white-space:nowrap; }
+  td input[type="text"] { width:155px; }
+  td input[type="number"] { width:72px; }
+  .badge { font-size:10px; padding:2px 6px; border-radius:999px; border:1px solid var(--border); white-space:nowrap; display:inline-block; }
+  .badge.ability { color:#8ec5ff; border-color:#2d4f7c; background:#17253b; }
+  .badge.reward { color:var(--ok); border-color:#275843; background:#142b23; }
+  .badge.unknown { color:var(--warn); border-color:#634d22; background:#2b2313; }
+  .preview-pane { background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .preview-header { padding:10px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; }
+  .validation-box { padding:8px 12px; border-bottom:1px solid var(--border); font-size:12px; max-height:200px; overflow-y:auto; }
+  .validation-ok { color:var(--ok); }
+  .validation-err { color:#ff9da8; margin:2px 0; overflow-wrap:anywhere; }
+  .validation-warn { color:var(--warn); margin:2px 0; overflow-wrap:anywhere; }
+  #csvPreview { flex:1; width:100%; border:0; border-radius:0; resize:none; font-family:Consolas,"Cascadia Code",monospace; font-size:12px; line-height:1.45; padding:12px; background:#0d1016; }
+  .hidden { display:none; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  @media (max-width:1150px) { .layout { grid-template-columns:220px minmax(0,1fr); overflow:auto; } .preview-pane { grid-column:1 / -1; min-height:320px; border-left:0; border-top:1px solid var(--border); } body { overflow:auto; min-height:100vh; height:auto; } .layout { min-height:calc(100vh - 70px); } .main, .sidebar { max-height:75vh; } }
+  @media (max-width:700px) { .layout { display:flex; flex-direction:column; } .sidebar { max-height:240px; } .main { max-height:none; overflow:visible; padding:12px; } .roots-grid { grid-template-columns:repeat(2,minmax(90px,1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Karmic Reward Pool Editor</h1>
+    <span id="fileStatus" class="status-pill warn">Loading pool...</span>
+    <span id="abilitiesStatus" class="status-pill">abilities.json: loading...</span>
+    <span id="rewardsStatus" class="status-pill">rewards.json: loading...</span>
+  </div>
+  <div class="toolbar">
+    <button id="btnOpenCsv">Open CSV</button>
+    <button id="btnReloadCsv">Reload CSV</button>
+    <button id="btnSaveCsv" class="primary">Save CSV</button>
+    <button id="btnDownloadCsv">Download CSV</button>
+    <button id="btnCopyCsv">Copy CSV</button>
+    <button id="btnOpenAbilities">Load abilities.json</button>
+    <button id="btnOpenRewards">Load rewards.json</button>
+    <input id="csvFallback" type="file" accept=".csv,text/csv" class="hidden">
+    <input id="abilitiesFallback" type="file" accept=".json,application/json" class="hidden">
+    <input id="rewardsFallback" type="file" accept=".json,application/json" class="hidden">
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">Reward Pools</div>
+      <div class="muted">Select a pool CSV in data/pools/</div>
+    </div>
+    <div id="poolList" class="pool-list"></div>
+  </aside>
+  <main class="main">
+    <section class="card">
+      <h2>
+        <span id="currentPoolHeading">pool_backup.csv</span>
+        <div class="row">
+          <select id="quickAddSelect" aria-label="Quick add reward">
+            <option value="">Quick add known reward...</option>
+          </select>
+          <button id="btnQuickAdd">Add Selected</button>
+          <button id="btnAddRow" class="primary">+ Blank Row</button>
+        </div>
+      </h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>reward_id</th>
+              <th>Kind</th>
+              <th>base_drop_rate</th>
+              <th>metal_mod</th>
+              <th>wood_mod</th>
+              <th>water_mod</th>
+              <th>fire_mod</th>
+              <th>earth_mod</th>
+              <th class="num">Weight</th>
+              <th class="num">Chance</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="rowsBody"></tbody>
+        </table>
+      </div>
+      <div id="emptyHint" class="muted hidden">No rewards in this pool yet. Click "+ Blank Row" or pick from "Quick add known reward...".</div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>Spirit Root Weight Simulator</span>
+        <button id="btnResetRoots" class="small">Reset Roots to 0</button>
+      </h2>
+      <div class="roots-grid">
+        <div class="field"><label for="rootMetal">Metal Root</label><input id="rootMetal" type="number" min="0" max="1024" step="1" value="0"></div>
+        <div class="field"><label for="rootWood">Wood Root</label><input id="rootWood" type="number" min="0" max="1024" step="1" value="0"></div>
+        <div class="field"><label for="rootWater">Water Root</label><input id="rootWater" type="number" min="0" max="1024" step="1" value="0"></div>
+        <div class="field"><label for="rootFire">Fire Root</label><input id="rootFire" type="number" min="0" max="1024" step="1" value="0"></div>
+        <div class="field"><label for="rootEarth">Earth Root</label><input id="rootEarth" type="number" min="0" max="1024" step="1" value="0"></div>
+      </div>
+      <div id="simSummary" class="muted"></div>
+    </section>
+  </main>
+  <section class="preview-pane">
+    <div class="preview-header"><span>Live CSV &amp; Validation</span><span id="rowCountBadge" class="muted"></span></div>
+    <div id="validationBox" class="validation-box" aria-live="polite"></div>
+    <textarea id="csvPreview" aria-label="CSV preview" readonly spellcheck="false"></textarea>
+  </section>
+</div>
+<datalist id="knownRewardIds"></datalist>
+<script>
+const REQUIRED_HEADERS = [
+  "reward_id",
+  "base_drop_rate",
+  "metal_mod",
+  "wood_mod",
+  "water_mod",
+  "fire_mod",
+  "earth_mod"
+];
+const NUMERIC_HEADERS = REQUIRED_HEADERS.slice(1);
+const POOL_FILES = (() => {
+  const list = [
+    { file: "pool_backup.csv", label: "Backup Pool", tag: "all realms" },
+    { file: "pool_basic_elemental.csv", label: "Basic Elemental", tag: "named" },
+    { file: "pool_basic_nonelemental.csv", label: "Basic Non-Elemental", tag: "named" }
+  ];
+  const tiers = ["low", "medium", "high", "exceptional"];
+  for (let realm = 1; realm <= 5; realm++) {
+    for (const tier of tiers) {
+      list.push({
+        file: `pool_realm${realm}_${tier}.csv`,
+        label: `Realm ${realm} - ${tier[0].toUpperCase()}${tier.slice(1)}`,
+        tag: `R${realm}`
+      });
+    }
+  }
+  return list;
+})();
+
+function splitCsvLine(line) {
+  const fields = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      fields.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current);
+  return fields;
+}
+
+function escapeCsvCell(value) {
+  const str = String(value ?? "");
+  if (str.includes(",") || str.includes('"') || str.includes("\n") || str.includes("\r")) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function parsePoolCsv(text) {
+  const lines = String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const nonEmpty = lines.map(l => l.trim()).filter(Boolean);
+  if (nonEmpty.length === 0) {
+    return { rows: [], parseErrors: ["CSV file is empty; expected header row."] };
+  }
+  const headers = splitCsvLine(nonEmpty[0]).map(h => h.trim());
+  const missing = REQUIRED_HEADERS.filter(h => !headers.includes(h));
+  if (missing.length > 0) {
+    return { rows: [], parseErrors: [`Missing required columns: ${missing.join(", ")}`] };
+  }
+  const indexByHeader = Object.fromEntries(headers.map((h, i) => [h, i]));
+  const rows = [];
+  const parseErrors = [];
+  for (let lineIdx = 1; lineIdx < nonEmpty.length; lineIdx++) {
+    const cells = splitCsvLine(nonEmpty[lineIdx]);
+    if (cells.length !== headers.length) {
+      parseErrors.push(`Row ${lineIdx}: column count (${cells.length}) does not match header (${headers.length}).`);
+      continue;
+    }
+    const row = {};
+    for (const h of REQUIRED_HEADERS) {
+      row[h] = (cells[indexByHeader[h]] ?? "").trim();
+    }
+    rows.push(row);
+  }
+  return { rows, parseErrors };
+}
+
+function serializePoolCsv(rows) {
+  const lines = [REQUIRED_HEADERS.join(",")];
+  for (const row of rows) {
+    lines.push(REQUIRED_HEADERS.map(h => escapeCsvCell(row[h] ?? "")).join(","));
+  }
+  return lines.join("\n") + "\n";
+}
+
+function computeRowWeight(row, roots) {
+  const base = Number(row.base_drop_rate);
+  if (!Number.isFinite(base)) return 0;
+  const elements = [
+    ["metal_mod", "metal"],
+    ["wood_mod", "wood"],
+    ["water_mod", "water"],
+    ["fire_mod", "fire"],
+    ["earth_mod", "earth"]
+  ];
+  let weight = base;
+  for (const [modKey, rootKey] of elements) {
+    const mod = Number(row[modKey]);
+    const root = Number(roots[rootKey] ?? 0);
+    if (Number.isFinite(mod) && Number.isFinite(root)) {
+      weight += mod * root;
+    }
+  }
+  return Math.max(0, weight);
+}
+
+function validatePoolRows(rows, knownAbilities, knownRewards, roots) {
+  const errors = [];
+  const warnings = [];
+  const seenIds = new Set();
+  const hasCatalogs = knownAbilities.size > 0 || knownRewards.size > 0;
+  let positiveWeightCount = 0;
+
+  rows.forEach((row, index) => {
+    const label = `Row ${index + 1}`;
+    const id = String(row.reward_id ?? "").trim();
+    let rowValid = true;
+    if (!id) {
+      errors.push(`${label}: reward_id must not be blank.`);
+      rowValid = false;
+    }
+    for (const field of NUMERIC_HEADERS) {
+      const raw = String(row[field] ?? "").trim();
+      const num = Number(raw);
+      if (raw === "" || !Number.isFinite(num)) {
+        errors.push(`${label} (${id || "blank"}): ${field} must be a finite number.`);
+        rowValid = false;
+      } else if (field === "base_drop_rate" && num < 0) {
+        errors.push(`${label} (${id || "blank"}): base_drop_rate must not be negative.`);
+        rowValid = false;
+      }
+    }
+    if (rowValid && seenIds.has(id)) {
+      errors.push(`${label}: duplicate reward_id "${id}" in this pool file.`);
+    } else if (rowValid) {
+      seenIds.add(id);
+      if (computeRowWeight(row, roots) > 0) {
+        positiveWeightCount++;
+      }
+    }
+    if (id && hasCatalogs && !knownAbilities.has(id) && !knownRewards.has(id)) {
+      warnings.push(`${label}: "${id}" is not in loaded abilities.json or rewards.json.`);
+    }
+  });
+
+  if (rows.length > 0 && positiveWeightCount === 0) {
+    warnings.push("All rows currently compute weight 0 under these Spirit Roots (backup pool would be used).");
+  }
+  return { errors, warnings };
+}
+
+function createBlankRow(rewardId = "") {
+  return {
+    reward_id: rewardId,
+    base_drop_rate: "10",
+    metal_mod: "0",
+    wood_mod: "0",
+    water_mod: "0",
+    fire_mod: "0",
+    earth_mod: "0"
+  };
+}
+
+let currentPoolFile = "pool_backup.csv";
+let currentFileHandle = null;
+let rows = [];
+let parseErrors = [];
+let knownAbilities = new Map();
+let knownRewards = new Map();
+const roots = { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 };
+
+const $ = id => document.getElementById(id);
+
+function setPill(id, text, kind = "") {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "status-pill" + (kind ? ` ${kind}` : "");
+}
+
+function rewardKindInfo(id) {
+  if (!id) return { cls: "unknown", label: "Blank" };
+  if (knownAbilities.has(id)) return { cls: "ability", label: `Ability: ${knownAbilities.get(id)}` };
+  if (knownRewards.has(id)) return { cls: "reward", label: `Reward: ${knownRewards.get(id)}` };
+  return { cls: "unknown", label: "Unknown" };
+}
+
+function renderPoolList() {
+  const container = $("poolList");
+  container.innerHTML = "";
+  for (const pool of POOL_FILES) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pool-item" + (pool.file === currentPoolFile ? " active" : "");
+    btn.innerHTML = `<span>${pool.label}</span><span class="tag">${pool.tag}</span>`;
+    btn.addEventListener("click", () => selectPool(pool.file));
+    container.appendChild(btn);
+  }
+}
+
+function renderKnownRewardOptions() {
+  const datalist = $("knownRewardIds");
+  const select = $("quickAddSelect");
+  datalist.innerHTML = "";
+  select.innerHTML = '<option value="">Quick add known reward...</option>';
+
+  const addOption = (id, label) => {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = `${id} — ${label}`;
+    datalist.appendChild(opt);
+    const selOpt = document.createElement("option");
+    selOpt.value = id;
+    selOpt.textContent = `${id} (${label})`;
+    select.appendChild(selOpt);
+  };
+
+  for (const [id, name] of knownRewards.entries()) addOption(id, `Reward: ${name}`);
+  for (const [id, name] of knownAbilities.entries()) addOption(id, `Ability: ${name}`);
+}
+
+function renderTableAndPreview() {
+  $("currentPoolHeading").textContent = currentPoolFile;
+  const tbody = $("rowsBody");
+  tbody.innerHTML = "";
+  $("emptyHint").classList.toggle("hidden", rows.length > 0);
+
+  const weights = rows.map(r => computeRowWeight(r, roots));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+
+  rows.forEach((row, idx) => {
+    const tr = document.createElement("tr");
+    const kind = rewardKindInfo(row.reward_id.trim());
+    const weight = weights[idx];
+    const pct = totalWeight > 0 ? ((weight / totalWeight) * 100).toFixed(1) + "%" : "0.0%";
+
+    const tdId = document.createElement("td");
+    const idInput = document.createElement("input");
+    idInput.type = "text";
+    idInput.setAttribute("list", "knownRewardIds");
+    idInput.value = row.reward_id;
+    idInput.addEventListener("input", e => {
+      rows[idx].reward_id = e.target.value;
+      updateLiveOutputs();
+    });
+    idInput.addEventListener("change", () => renderTableAndPreview());
+    tdId.appendChild(idInput);
+    tr.appendChild(tdId);
+
+    const tdKind = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = `badge ${kind.cls}`;
+    badge.textContent = kind.label;
+    tdKind.appendChild(badge);
+    tr.appendChild(tdKind);
+
+    for (const field of NUMERIC_HEADERS) {
+      const td = document.createElement("td");
+      const input = document.createElement("input");
+      input.type = "number";
+      input.step = "any";
+      if (field === "base_drop_rate") input.min = "0";
+      input.value = row[field];
+      input.addEventListener("input", e => {
+        rows[idx][field] = e.target.value;
+        updateLiveOutputs();
+      });
+      td.appendChild(input);
+      tr.appendChild(td);
+    }
+
+    const tdWeight = document.createElement("td");
+    tdWeight.className = "num";
+    tdWeight.dataset.weightCell = String(idx);
+    tdWeight.textContent = weight.toFixed(2);
+    tr.appendChild(tdWeight);
+
+    const tdPct = document.createElement("td");
+    tdPct.className = "num";
+    tdPct.dataset.pctCell = String(idx);
+    tdPct.textContent = pct;
+    tr.appendChild(tdPct);
+
+    const tdAct = document.createElement("td");
+    tdAct.className = "row";
+    const btnDup = document.createElement("button");
+    btnDup.type = "button";
+    btnDup.className = "small";
+    btnDup.textContent = "Dup";
+    btnDup.addEventListener("click", () => {
+      rows.splice(idx + 1, 0, { ...rows[idx] });
+      renderTableAndPreview();
+    });
+    const btnDel = document.createElement("button");
+    btnDel.type = "button";
+    btnDel.className = "small danger";
+    btnDel.textContent = "Del";
+    btnDel.addEventListener("click", () => {
+      rows.splice(idx, 1);
+      renderTableAndPreview();
+    });
+    tdAct.append(btnDup, btnDel);
+    tr.appendChild(tdAct);
+
+    tbody.appendChild(tr);
+  });
+
+  updateLiveOutputs();
+}
+
+function updateLiveOutputs() {
+  const weights = rows.map(r => computeRowWeight(r, roots));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  rows.forEach((_, idx) => {
+    const wCell = document.querySelector(`[data-weight-cell="${idx}"]`);
+    const pCell = document.querySelector(`[data-pct-cell="${idx}"]`);
+    if (wCell) wCell.textContent = weights[idx].toFixed(2);
+    if (pCell) pCell.textContent = totalWeight > 0 ? ((weights[idx] / totalWeight) * 100).toFixed(1) + "%" : "0.0%";
+  });
+
+  $("simSummary").textContent = `Total positive weight: ${totalWeight.toFixed(2)} across ${weights.filter(w => w > 0).length} / ${rows.length} rows.`;
+  $("rowCountBadge").textContent = `${rows.length} row${rows.length === 1 ? "" : "s"}`;
+  $("csvPreview").value = serializePoolCsv(rows);
+
+  const { errors, warnings } = validatePoolRows(rows, knownAbilities, knownRewards, roots);
+  const allErrors = [...parseErrors, ...errors];
+  const box = $("validationBox");
+  box.innerHTML = "";
+  if (allErrors.length === 0 && warnings.length === 0) {
+    const ok = document.createElement("div");
+    ok.className = "validation-ok";
+    ok.textContent = "Valid CSV pool (no errors or warnings).";
+    box.appendChild(ok);
+  } else {
+    for (const err of allErrors) {
+      const div = document.createElement("div");
+      div.className = "validation-err";
+      div.textContent = "Error: " + err;
+      box.appendChild(div);
+    }
+    for (const warn of warnings) {
+      const div = document.createElement("div");
+      div.className = "validation-warn";
+      div.textContent = "Warning: " + warn;
+      box.appendChild(div);
+    }
+  }
+}
+
+async function selectPool(fileName) {
+  currentPoolFile = fileName;
+  currentFileHandle = null;
+  renderPoolList();
+  try {
+    const resp = await fetch(`../data/pools/${fileName}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const text = await resp.text();
+    const parsed = parsePoolCsv(text);
+    rows = parsed.rows;
+    parseErrors = parsed.parseErrors;
+    setPill("fileStatus", `Loaded ${fileName}`, "ok");
+  } catch (err) {
+    rows = [];
+    parseErrors = [];
+    setPill("fileStatus", `${fileName} not auto-loaded (use Open CSV)`, "warn");
+  }
+  renderTableAndPreview();
+}
+
+async function loadCatalogJson(relativePath, key, targetMap, statusId, label) {
+  try {
+    const resp = await fetch(relativePath);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const parsed = await resp.json();
+    ingestCatalogJson(parsed, key, targetMap, statusId, label);
+  } catch (err) {
+    setPill(statusId, `${label}: not loaded`, "warn");
+  }
+}
+
+function ingestCatalogJson(parsed, key, targetMap, statusId, label) {
+  const entries = parsed && Array.isArray(parsed[key]) ? parsed[key] : null;
+  if (!entries) {
+    setPill(statusId, `${label}: invalid JSON`, "warn");
+    return;
+  }
+  targetMap.clear();
+  for (const item of entries) {
+    if (item && typeof item.id === "string" && item.id.trim()) {
+      targetMap.set(item.id.trim(), typeof item.name === "string" ? item.name : item.id.trim());
+    }
+  }
+  setPill(statusId, `${label}: ${targetMap.size}`, "ok");
+  renderKnownRewardOptions();
+  renderTableAndPreview();
+}
+
+async function openCsvFile() {
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        types: [{ description: "Reward Pool CSV", accept: { "text/csv": [".csv"] } }]
+      });
+      const file = await handle.getFile();
+      currentFileHandle = handle;
+      currentPoolFile = file.name;
+      const parsed = parsePoolCsv(await file.text());
+      rows = parsed.rows;
+      parseErrors = parsed.parseErrors;
+      setPill("fileStatus", `Opened ${file.name}`, "ok");
+      renderPoolList();
+      renderTableAndPreview();
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+  }
+  $("csvFallback").click();
+}
+
+async function saveCsvFile() {
+  const content = serializePoolCsv(rows);
+  if (currentFileHandle && currentFileHandle.createWritable) {
+    try {
+      const writable = await currentFileHandle.createWritable();
+      await writable.write(content);
+      await writable.close();
+      setPill("fileStatus", `Saved ${currentPoolFile}`, "ok");
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+  }
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: currentPoolFile,
+        types: [{ description: "Reward Pool CSV", accept: { "text/csv": [".csv"] } }]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(content);
+      await writable.close();
+      currentFileHandle = handle;
+      currentPoolFile = handle.name || currentPoolFile;
+      setPill("fileStatus", `Saved ${currentPoolFile}`, "ok");
+      renderPoolList();
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+  }
+  downloadCsvFile();
+}
+
+function downloadCsvFile() {
+  const blob = new Blob([serializePoolCsv(rows)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = currentPoolFile;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+$("btnOpenCsv").addEventListener("click", openCsvFile);
+$("btnReloadCsv").addEventListener("click", () => selectPool(currentPoolFile));
+$("btnSaveCsv").addEventListener("click", saveCsvFile);
+$("btnDownloadCsv").addEventListener("click", downloadCsvFile);
+$("btnCopyCsv").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(serializePoolCsv(rows));
+  setPill("fileStatus", `Copied ${currentPoolFile} CSV`, "ok");
+});
+$("btnOpenAbilities").addEventListener("click", () => $("abilitiesFallback").click());
+$("btnOpenRewards").addEventListener("click", () => $("rewardsFallback").click());
+
+$("csvFallback").addEventListener("change", async e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  currentFileHandle = null;
+  currentPoolFile = file.name;
+  const parsed = parsePoolCsv(await file.text());
+  rows = parsed.rows;
+  parseErrors = parsed.parseErrors;
+  setPill("fileStatus", `Opened ${file.name}`, "ok");
+  renderPoolList();
+  renderTableAndPreview();
+  e.target.value = "";
+});
+
+$("abilitiesFallback").addEventListener("change", async e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  ingestCatalogJson(JSON.parse(await file.text()), "abilities", knownAbilities, "abilitiesStatus", "abilities.json");
+  e.target.value = "";
+});
+
+$("rewardsFallback").addEventListener("change", async e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  ingestCatalogJson(JSON.parse(await file.text()), "rewards", knownRewards, "rewardsStatus", "rewards.json");
+  e.target.value = "";
+});
+
+$("btnAddRow").addEventListener("click", () => {
+  rows.push(createBlankRow(""));
+  renderTableAndPreview();
+});
+
+$("btnQuickAdd").addEventListener("click", () => {
+  const id = $("quickAddSelect").value;
+  if (!id) return;
+  rows.push(createBlankRow(id));
+  renderTableAndPreview();
+});
+
+const rootInputs = [
+  ["rootMetal", "metal"],
+  ["rootWood", "wood"],
+  ["rootWater", "water"],
+  ["rootFire", "fire"],
+  ["rootEarth", "earth"]
+];
+for (const [elId, key] of rootInputs) {
+  $(elId).addEventListener("input", e => {
+    const val = Math.max(0, Math.min(1024, Number(e.target.value) || 0));
+    roots[key] = val;
+    updateLiveOutputs();
+  });
+}
+$("btnResetRoots").addEventListener("click", () => {
+  for (const [elId, key] of rootInputs) {
+    roots[key] = 0;
+    $(elId).value = "0";
+  }
+  updateLiveOutputs();
+});
+
+renderPoolList();
+loadCatalogJson("../data/abilities.json", "abilities", knownAbilities, "abilitiesStatus", "abilities.json");
+loadCatalogJson("../data/rewards.json", "rewards", knownRewards, "rewardsStatus", "rewards.json");
+selectPool(currentPoolFile);
+</script>
+</body>
+</html>

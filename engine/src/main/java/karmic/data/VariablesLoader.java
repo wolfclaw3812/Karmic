@@ -92,6 +92,9 @@ public final class VariablesLoader {
     private static final Set<String> NODE_CATEGORY_KEYS = Set.of(
         "combat", "bounty", "encounter", "recovery"
     );
+    private static final Set<String> TALENT_RARITY_KEYS = Set.of(
+        "common", "uncommon", "rare", "legendary"
+    );
     private static final Map<String, Integer> DOMAIN_MAXIMUMS = Map.of(
         "max_enemies_per_combat", 10,
         "max_qi_per_element", 1 << 10,
@@ -155,14 +158,17 @@ public final class VariablesLoader {
         }
 
         Map<String, Integer> weights = parseNodeCategoryWeights(source, root.get("node_category_weights"), errors);
+        Map<String, Integer> talentRarityWeights = parseTalentRarityWeights(
+            source, root.get("talent_rarity_weights"), errors
+        );
         for (String error : errors) {
             warningLog.record(source.toString(), null, error);
         }
         if (!errors.isEmpty()) {
             throw new DataLoadException("Invalid critical configuration: " + source);
         }
-        validateRelationships(source, values, unresolved);
-        return new VariablesConfig(values, decimalValues, weights, Map.of(), unresolved);
+        validateRelationships(source, values, unresolved, talentRarityWeights);
+        return new VariablesConfig(values, decimalValues, weights, talentRarityWeights, Map.of(), unresolved);
     }
 
     private Double parseDecimal(Path source, String key, JsonNode value, List<String> errors) throws IOException {
@@ -240,12 +246,46 @@ public final class VariablesLoader {
         return result;
     }
 
+    private Map<String, Integer> parseTalentRarityWeights(
+        Path source,
+        JsonNode rarityWeights,
+        List<String> errors
+    ) throws IOException {
+        Map<String, Integer> result = new HashMap<>();
+        if (rarityWeights == null || !rarityWeights.isObject()) {
+            errors.add("talent_rarity_weights must be an object");
+            return result;
+        }
+        for (String key : TALENT_RARITY_KEYS) {
+            JsonNode value = rarityWeights.get(key);
+            if (value == null) {
+                errors.add("talent_rarity_weights." + key + " is required");
+                continue;
+            }
+            Integer parsed = parseInteger(source, "talent_rarity_weights." + key, value, errors);
+            if (parsed != null) {
+                result.put(key, parsed);
+            }
+        }
+        return result;
+    }
+
     private void validateRelationships(
         Path source,
         Map<String, Integer> values,
-        Set<String> unresolved
+        Set<String> unresolved,
+        Map<String, Integer> talentRarityWeights
     ) throws IOException {
         List<String> errors = new ArrayList<>();
+        if (!talentRarityWeights.isEmpty()) {
+            long totalRarityWeight = 0;
+            for (int weight : talentRarityWeights.values()) {
+                totalRarityWeight += weight;
+            }
+            if (totalRarityWeight <= 0) {
+                errors.add("talent_rarity_weights must have at least one positive weight");
+            }
+        }
         if (values.containsKey("min_columns_per_floor") && values.containsKey("max_columns_per_floor")
             && values.get("min_columns_per_floor") > values.get("max_columns_per_floor")) {
             errors.add("min_columns_per_floor must not exceed max_columns_per_floor");

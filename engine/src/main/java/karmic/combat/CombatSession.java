@@ -11,10 +11,12 @@ import karmic.combat.CombatEffects.CombatTriggerView;
 import karmic.combat.CombatEvents.AbilityActivatedPayload;
 import karmic.combat.CombatEvents.AbilityResolvedPayload;
 import karmic.combat.CombatEvents.BlockGainedPayload;
+import karmic.combat.CombatEvents.BlockLostPayload;
 import karmic.combat.CombatEvents.CombatStartPayload;
 import karmic.combat.CombatEvents.DamageKind;
 import karmic.combat.CombatEvents.DamagePayload;
 import karmic.combat.CombatEvents.HealPayload;
+import karmic.combat.CombatEvents.HpDrainedPayload;
 import karmic.combat.CombatEvents.ModifierCalcPayload;
 import karmic.combat.CombatEvents.MutableModifierZones;
 import karmic.combat.CombatEvents.ParticipantDefeatedPayload;
@@ -56,9 +58,11 @@ import karmic.engine.EngineContracts.HybridScalingMode;
 import karmic.engine.EngineContracts.HybridStackLossKind;
 import karmic.engine.EngineContracts.HybridStackLossRule;
 import karmic.engine.EngineContracts.QiCostTerm;
+import karmic.engine.EngineContracts.SpiritCategory;
 import karmic.engine.EngineContracts.StatusEffectDefinition;
 import karmic.engine.EngineContracts.StatusPolarity;
 import karmic.engine.EngineContracts.TargetingRule;
+import karmic.engine.EngineContracts.UseCondition;
 import karmic.engine.EventDispatcher;
 import karmic.engine.EventDispatcher.LingeringEffectHandler;
 import karmic.engine.EventDispatcher.TriggerContext;
@@ -78,6 +82,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -104,6 +109,7 @@ public final class CombatSession {
 
     private final Map<Integer, CombatParticipant> participantsById = new LinkedHashMap<>();
     private final Map<String, ActivationRestriction> abilityRestrictions = new HashMap<>();
+    private final List<CombatStartDifficultyEffect.Invocation> combatStartEnemyEffects;
 
     private final List<CombatPresentationEvent> allPresentationEvents = new ArrayList<>();
     private int drainedEventIndex = 0;
@@ -119,6 +125,9 @@ public final class CombatSession {
     private int turnNumber = 0;
     private Integer activeActorEntityId = null;
     private double currentThreshold = 0.0;
+    private int maxSingleEnemyHpLoss = 0;
+    private int permanentPlayerMaxHpGain = 0;
+    private final Set<String> abilitiesThatDefeatedEnemy = new LinkedHashSet<>();
 
     public CombatSession(
         CombatConfig config,
@@ -153,6 +162,30 @@ public final class CombatSession {
         Map<String, ActivationRestriction> abilityRestrictions,
         WarningLog warningLog
     ) {
+        this(
+            config,
+            registries,
+            random,
+            playerSetup,
+            encounter,
+            enemyTemplates,
+            abilityRestrictions,
+            warningLog,
+            List.of()
+        );
+    }
+
+    public CombatSession(
+        CombatConfig config,
+        EffectRegistries registries,
+        GameRandom random,
+        PlayerCombatSetup playerSetup,
+        EnemyEncounterDefinition encounter,
+        Map<Integer, EnemyTemplate> enemyTemplates,
+        Map<String, ActivationRestriction> abilityRestrictions,
+        WarningLog warningLog,
+        List<CombatStartDifficultyEffect.Invocation> combatStartEnemyEffects
+    ) {
         this.config = Objects.requireNonNull(config, "config must not be null");
         this.registries = Objects.requireNonNull(registries, "registries must not be null");
         this.random = Objects.requireNonNull(random, "random must not be null");
@@ -160,6 +193,9 @@ public final class CombatSession {
         this.encounter = Objects.requireNonNull(encounter, "encounter must not be null");
         Objects.requireNonNull(enemyTemplates, "enemyTemplates must not be null");
         this.warningLog = warningLog;
+        this.combatStartEnemyEffects = combatStartEnemyEffects == null
+            ? List.of()
+            : List.copyOf(combatStartEnemyEffects);
 
         if (!registries.isInitialized()) {
             throw new IllegalStateException("EffectRegistries must be initialized before starting combat");
@@ -196,6 +232,8 @@ public final class CombatSession {
             playerSetup.activeAbilities(),
             playerSetup.passiveAbilities()
         );
+        player.setSpiritStacks(playerSetup.spiritStacks());
+        player.setAbilityPotencyBonusPercent(playerSetup.abilityPotencyBonusPercent());
         participantsById.put(0, player);
 
         // Initial enemies receive runtime entityId = 1..N in ascending slot order.
@@ -239,6 +277,14 @@ public final class CombatSession {
         return outcome;
     }
 
+    public int maxSingleEnemyHpLoss() {
+        return maxSingleEnemyHpLoss;
+    }
+
+    public Set<String> abilitiesThatDefeatedEnemy() {
+        return Set.copyOf(abilitiesThatDefeatedEnemy);
+    }
+
     public int turnNumber() {
         return turnNumber;
     }
@@ -249,6 +295,31 @@ public final class CombatSession {
 
     public CombatParticipant player() {
         return participantsById.get(0);
+    }
+
+    /** Developer-mode helper: syncs the player's combat stats with edited out-of-combat run stats. */
+    public void devSyncPlayerStats(
+        int maxHp,
+        int currentHp,
+        double speed,
+        Map<Element, Integer> spiritRoots,
+        Map<SpiritCategory, Integer> spiritStacks
+    ) {
+        CombatParticipant player = player();
+        player.setMaxHp(maxHp);
+        player.setCurrentHp(currentHp);
+        if (currentHp > 0 && !player.isAlive()) {
+            player.setAlive(true);
+        }
+        player.setSpeed(speed);
+        if (spiritRoots != null) {
+            for (Element element : Element.values()) {
+                player.setSpiritRoot(element, spiritRoots.getOrDefault(element, 0), Integer.MAX_VALUE);
+            }
+        }
+        if (spiritStacks != null) {
+            player.setSpiritStacks(spiritStacks);
+        }
     }
 
     public CombatParticipant participant(int entityId) {
@@ -293,12 +364,20 @@ public final class CombatSession {
         return batch;
     }
 
+    public int permanentPlayerMaxHpGain() {
+        return permanentPlayerMaxHpGain;
+    }
+
     public CombatResolution toCombatResolution() {
         if (outcome == CombatOutcome.ONGOING) {
             throw new IllegalStateException("Combat has not ended yet");
         }
         if (outcome == CombatOutcome.VICTORY) {
-            return CombatResolution.victory(player().currentHp());
+            return CombatResolution.victory(
+                player().currentHp(),
+                abilitiesThatDefeatedEnemy,
+                permanentPlayerMaxHpGain
+            );
         }
         return CombatResolution.defeat();
     }
@@ -314,6 +393,8 @@ public final class CombatSession {
 
         List<Integer> initialIds = new ArrayList<>(participantsById.keySet());
         emit(new CombatPresentationEvent.CombatStarted(encounter.id(), encounter.name(), initialIds));
+
+        applyCombatStartEnemyEffects();
 
         // Auto-activate Passive abilities for all participants at 0 cost.
         for (CombatParticipant participant : List.copyOf(participantsById.values())) {
@@ -334,6 +415,33 @@ public final class CombatSession {
         if (!isEnded()) {
             advanceToNextTurn();
         }
+    }
+
+    private void applyCombatStartEnemyEffects() {
+        if (combatStartEnemyEffects.isEmpty()) {
+            return;
+        }
+        List<CombatParticipant> initialEnemies = new ArrayList<>();
+        for (CombatParticipant participant : participantsById.values()) {
+            if (participant.side() == CombatSide.ENEMY_SIDE && participant.isAlive()) {
+                initialEnemies.add(participant);
+            }
+        }
+        if (initialEnemies.isEmpty()) {
+            return;
+        }
+        for (CombatStartDifficultyEffect.Invocation invocation : combatStartEnemyEffects) {
+            var definition = registries.upgradeAndModifier().find(invocation.effectId())
+                .orElseThrow(() -> new IllegalStateException(
+                    "Unregistered combat-start difficulty effect: " + invocation.effectId()
+                ));
+            if (definition instanceof CombatStartDifficultyEffect enemyEffect) {
+                for (CombatParticipant enemy : initialEnemies) {
+                    enemyEffect.applyToEnemyAtCombatStart(enemy, invocation.params());
+                }
+            }
+        }
+        this.currentThreshold = scheduler.calculateThreshold(allParticipantsList());
     }
 
     /**
@@ -378,6 +486,49 @@ public final class CombatSession {
     public void endPlayerTurn() {
         requirePlayerTurn();
         finishActiveTurn();
+    }
+
+    /**
+     * Read-only frontend query: whether the player's equipped Active ability is within its use limits
+     * (once per turn/combat, first action only) right now, ignoring Qi affordability.
+     */
+    public boolean isPlayerAbilityWithinUseLimits(String abilityId) {
+        Ability ability = player().findActiveAbility(Objects.requireNonNull(abilityId, "abilityId must not be null"));
+        return ability != null && isRestrictionSatisfied(player(), ability);
+    }
+
+    /**
+     * Read-only frontend query: legal target groups (each a list of entity IDs) for a player Active ability.
+     */
+    public List<List<Integer>> playerTargetOptions(String abilityId) {
+        Ability ability = player().findActiveAbility(Objects.requireNonNull(abilityId, "abilityId must not be null"));
+        return ability == null ? List.of() : List.copyOf(legalTargetOptions(player(), ability));
+    }
+
+    /**
+     * Read-only frontend query: whether at least one of the ability's bonus-conditioned effects would
+     * currently pass its conditions against {@code targetEntityId} (or the default target when null).
+     */
+    public boolean playerBonusConditionsSatisfied(String abilityId, Integer targetEntityId) {
+        Ability ability = player().findActiveAbility(Objects.requireNonNull(abilityId, "abilityId must not be null"));
+        if (ability == null) {
+            return false;
+        }
+        CombatParticipant actor = player();
+        CombatParticipant target = targetEntityId == null ? null : participant(targetEntityId);
+        if (target == null) {
+            List<Integer> defaults = resolveDefaultTargets(actor, ability);
+            target = defaults.isEmpty() ? actor : participant(defaults.get(0));
+        }
+        ConditionEvaluationContext context = new ConditionEvaluationContext(
+            actor.previousActiveAbilityId(), ability, actor, target
+        );
+        for (EffectInvocation invocation : ability.effects()) {
+            if (invocation.hasBonusConditions() && invocation.bonusConditions().evaluate(context)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1033,6 +1184,9 @@ public final class CombatSession {
                 if (after != before) {
                     actor.setBlock(after);
                     emit(new CombatPresentationEvent.BlockHalved(actor.entityId(), before, after));
+                    if (before > after) {
+                        dispatchEvent(CombatEvents.ON_BLOCK_LOST, new BlockLostPayload(actor.entityId(), before - after));
+                    }
                 }
             }
             if (isEnded() || !actor.isAlive()) {
@@ -1214,7 +1368,7 @@ public final class CombatSession {
     private void resolveAbilityEffects(
         CombatParticipant actor, Ability ability, List<Integer> targets
     ) {
-        AbilityExecution execution = new AbilityExecution(actor.entityId());
+        AbilityExecution execution = new AbilityExecution(actor.entityId(), ability);
         abilityExecutionStack.push(execution);
         try {
             executeEffectInvocations(actor, ability.effects(), targets);
@@ -1230,13 +1384,10 @@ public final class CombatSession {
     private void executeEffectInvocations(
         CombatParticipant actor, List<EffectInvocation> effects, List<Integer> targets
     ) {
+        Ability currentAbility = abilityExecutionStack.isEmpty() ? null : abilityExecutionStack.peek().ability;
         for (EffectInvocation invocation : effects) {
             if (isEnded()) {
                 return;
-            }
-            if (invocation.hasBonusConditions()
-                && !invocation.bonusConditions().evaluate(new ConditionEvaluationContext(actor.previousActiveAbilityId()))) {
-                continue;
             }
             String effectId = invocation.effectId();
             List<Integer> effectTargets = invocation.targeting() == null ? targets : switch (invocation.targeting()) {
@@ -1244,6 +1395,16 @@ public final class CombatSession {
                 case ALL_ENEMIES -> aliveIdsOnSide(oppositeSide(actor.side()));
                 case ALL_ALLIES -> aliveIdsOnSide(actor.side());
             };
+            CombatParticipant conditionTarget = resolveConditionTarget(actor, targets, effectTargets);
+            if (invocation.hasBonusConditions()
+                && !invocation.bonusConditions().evaluate(new ConditionEvaluationContext(
+                    actor.previousActiveAbilityId(),
+                    currentAbility,
+                    actor,
+                    conditionTarget
+                ))) {
+                continue;
+            }
             if (invocation.targeting() != null && effectTargets.isEmpty()) {
                 continue;
             }
@@ -1256,7 +1417,7 @@ public final class CombatSession {
             AbilityEffectDefinition def = registries.ability().find(effectId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown registered ability effect ID: " + effectId));
             if (def instanceof CombatImmediateEffect immediate) {
-                immediate.execute(new EffectContextImpl(actor.entityId(), effectTargets, targets, invocation.params()));
+                immediate.execute(new EffectContextImpl(actor.entityId(), effectTargets, targets, invocation.params(), null));
             } else if (def instanceof CombatLingeringEffect) {
                 Object stacksParam = invocation.params().get("stacks");
                 int stacks = stacksParam instanceof Number n ? n.intValue() : 1;
@@ -1271,7 +1432,50 @@ public final class CombatSession {
         }
     }
 
+    private CombatParticipant resolveConditionTarget(
+        CombatParticipant actor,
+        List<Integer> cardTargets,
+        List<Integer> effectTargets
+    ) {
+        if (cardTargets != null) {
+            for (int id : cardTargets) {
+                if (id != actor.entityId()) {
+                    CombatParticipant p = participant(id);
+                    if (p != null) {
+                        return p;
+                    }
+                }
+            }
+        }
+        if (effectTargets != null && !effectTargets.isEmpty()) {
+            return participant(effectTargets.getFirst());
+        }
+        if (cardTargets != null && !cardTargets.isEmpty()) {
+            return participant(cardTargets.getFirst());
+        }
+        return null;
+    }
+
     private void checkAbilityRestriction(CombatParticipant actor, Ability ability) {
+        for (UseCondition condition : ability.useConditions()) {
+            switch (condition) {
+                case ONCE_PER_TURN -> {
+                    if (actor.abilityUsesThisTurn(ability.id()) >= 1) {
+                        throw new IllegalStateException("Ability is limited to once per turn: " + ability.id());
+                    }
+                }
+                case ONCE_PER_COMBAT -> {
+                    if (actor.abilityUsesThisCombat(ability.id()) >= 1) {
+                        throw new IllegalStateException("Ability is limited to once per combat: " + ability.id());
+                    }
+                }
+                case FIRST_ACTION_ONLY -> {
+                    if (actor.actionsTakenThisTurn() > 0) {
+                        throw new IllegalStateException("Ability can only be used as the first action of the turn: " + ability.id());
+                    }
+                }
+            }
+        }
         ActivationRestriction restriction = abilityRestrictions.getOrDefault(ability.id(), ActivationRestriction.NONE);
         switch (restriction) {
             case NONE -> {}
@@ -1294,6 +1498,16 @@ public final class CombatSession {
     }
 
     private boolean isRestrictionSatisfied(CombatParticipant actor, Ability ability) {
+        for (UseCondition condition : ability.useConditions()) {
+            boolean satisfied = switch (condition) {
+                case ONCE_PER_TURN -> actor.abilityUsesThisTurn(ability.id()) < 1;
+                case ONCE_PER_COMBAT -> actor.abilityUsesThisCombat(ability.id()) < 1;
+                case FIRST_ACTION_ONLY -> actor.actionsTakenThisTurn() == 0;
+            };
+            if (!satisfied) {
+                return false;
+            }
+        }
         ActivationRestriction restriction = abilityRestrictions.getOrDefault(ability.id(), ActivationRestriction.NONE);
         return switch (restriction) {
             case NONE -> true;
@@ -1431,11 +1645,34 @@ public final class CombatSession {
     // Combat Resolution Primitives (Attack, Defend, Effect Damage, Status, Qi, Lingering)
     // -------------------------------------------------------------------------
 
+    private double activeAbilityPotencyMultiplier(int sourceEntityId) {
+        AbilityExecution execution = abilityExecutionStack.peek();
+        if (execution != null && execution.actorEntityId == sourceEntityId && triggerContextStack.isEmpty()
+            && execution.ability != null) {
+            CombatParticipant source = participant(sourceEntityId);
+            if (source != null) {
+                return source.abilityPotencyMultiplier(execution.ability.id());
+            }
+        }
+        return 1.0;
+    }
+
+    private void recordEnemyHpLoss(CombatParticipant target, int hpLost) {
+        if (hpLost > 0 && target != null && target.side() == CombatSide.ENEMY_SIDE) {
+            maxSingleEnemyHpLoss = Math.max(maxSingleEnemyHpLoss, hpLost);
+        }
+    }
+
     private void dealAttackDamageInternal(int sourceEntityId, int targetEntityId, double baseDamage) {
         AbilityExecution execution = abilityExecutionStack.peek();
         if (execution != null && execution.actorEntityId == sourceEntityId && triggerContextStack.isEmpty()) {
-            execution.performedAttack = true;
             CombatParticipant attacker = participant(sourceEntityId);
+            if (!execution.performedAttack) {
+                execution.performedAttack = true;
+                if (attacker != null && attacker.isAlive()) {
+                    attacker.recordAttackMade();
+                }
+            }
             if (attacker != null && attacker.isAlive()) {
                 for (ActiveLingeringEffect effect : attacker.lingeringEffectsInternal()) {
                     if (!effect.isExpired()) {
@@ -1448,14 +1685,28 @@ public final class CombatSession {
         if (target == null || !target.isAlive() || isEnded()) {
             return;
         }
+        double scaledBaseDamage = baseDamage * activeAbilityPotencyMultiplier(sourceEntityId);
         MutableModifierZones zones = new MutableModifierZones();
         CombatParticipant source = participant(sourceEntityId);
         Map<ActiveLingeringEffect, Integer> consumeAfterAttack = new LinkedHashMap<>();
+        boolean ignoresBlock = false;
+        boolean convertsToDirectHp = false;
+        double blockDamageMultiplier = 1.0;
         if (source != null && source.isAlive()) {
             for (ActiveLingeringEffect effect : List.copyOf(source.lingeringEffectsInternal())) {
                 CombatLingeringEffect def = resolveLingeringEffect(effect.effectId());
                 if (def != null && !effect.isExpired()) {
                     def.onBeforeOutgoingAttack(source, effect.stacks(), zones, config);
+                    if (def.ignoresBlockOnOutgoingAttack(source, effect.stacks())) {
+                        ignoresBlock = true;
+                    }
+                    if (def.convertsOutgoingAttackToDirectHp(source, effect.stacks())) {
+                        convertsToDirectHp = true;
+                    }
+                    double blockMult = def.outgoingAttackBlockDamageMultiplier(source, effect.stacks());
+                    if (Double.isFinite(blockMult) && blockMult > 0.0 && blockMult != 1.0) {
+                        blockDamageMultiplier *= blockMult;
+                    }
                     int toConsume = def.stacksConsumedAfterOutgoingAttack(effect.stacks());
                     if (toConsume > 0) {
                         consumeAfterAttack.put(effect, Math.min(effect.stacks(), toConsume));
@@ -1471,7 +1722,7 @@ public final class CombatSession {
         }
         dispatchPerTargetCalcEvent(
             CombatEvents.ON_BEFORE_ATTACK_CALC,
-            new ModifierCalcPayload(sourceEntityId, targetEntityId, baseDamage, zones)
+            new ModifierCalcPayload(sourceEntityId, targetEntityId, scaledBaseDamage, zones)
         );
         // Apply target's incoming attack status modifiers (e.g., Vulnerable finalMult from variables.json).
         for (ActiveStatus status : List.copyOf(target.statusesInternal().values())) {
@@ -1482,10 +1733,16 @@ public final class CombatSession {
         }
         int incoming = (int) resolveModifierZones(
             zones.toModifierZones(),
-            baseDamage,
+            scaledBaseDamage,
             "attack(" + sourceEntityId + "->" + targetEntityId + ")"
         );
-        applyBlockableDamage(sourceEntityId, target, DamageKind.ATTACK, incoming);
+        if (convertsToDirectHp) {
+            if (incoming > 0) {
+                applyDirectHpChangeInternal(sourceEntityId, targetEntityId, -incoming);
+            }
+        } else {
+            applyBlockableDamage(sourceEntityId, target, DamageKind.ATTACK, incoming, ignoresBlock, blockDamageMultiplier);
+        }
         if (source != null && !consumeAfterAttack.isEmpty()) {
             for (Map.Entry<ActiveLingeringEffect, Integer> entry : consumeAfterAttack.entrySet()) {
                 ActiveLingeringEffect effect = entry.getKey();
@@ -1508,14 +1765,15 @@ public final class CombatSession {
         if (target == null || !target.isAlive() || isEnded()) {
             return;
         }
+        double scaledBaseBlock = baseBlock * activeAbilityPotencyMultiplier(sourceEntityId);
         MutableModifierZones zones = new MutableModifierZones();
         dispatchPerTargetCalcEvent(
             CombatEvents.ON_BEFORE_DEFEND_CALC,
-            new ModifierCalcPayload(sourceEntityId, targetEntityId, baseBlock, zones)
+            new ModifierCalcPayload(sourceEntityId, targetEntityId, scaledBaseBlock, zones)
         );
         int amount = (int) resolveModifierZones(
             zones.toModifierZones(),
-            baseBlock,
+            scaledBaseBlock,
             "defend(" + sourceEntityId + "->" + targetEntityId + ")"
         );
         if (amount <= 0) {
@@ -1531,12 +1789,24 @@ public final class CombatSession {
         if (target == null || !target.isAlive() || isEnded()) {
             return;
         }
+        double scaledDamage = flatDamage * activeAbilityPotencyMultiplier(sourceEntityId);
         // Effect Damage bypasses all modifier zones and Vulnerable, but is absorbed by Block first.
-        int incoming = Math.max(0, (int) Math.floor(flatDamage));
+        int incoming = Math.max(0, (int) Math.floor(scaledDamage));
         applyBlockableDamage(sourceEntityId, target, DamageKind.EFFECT, incoming);
     }
 
     private void applyBlockableDamage(int sourceEntityId, CombatParticipant target, DamageKind kind, int incoming) {
+        applyBlockableDamage(sourceEntityId, target, DamageKind.EFFECT == kind ? DamageKind.EFFECT : kind, incoming, false, 1.0);
+    }
+
+    private void applyBlockableDamage(
+        int sourceEntityId,
+        CombatParticipant target,
+        DamageKind kind,
+        int incoming,
+        boolean ignoresBlock,
+        double blockDamageMultiplier
+    ) {
         if (incoming <= 0) {
             return;
         }
@@ -1546,13 +1816,36 @@ public final class CombatSession {
             new DamagePayload(sourceEntityId, target.entityId(), kind, incoming)
         );
 
-        int blocked = Math.min(target.block(), incoming);
-        if (blocked > 0) {
-            target.setBlock(target.block() - blocked);
+        int blocked;
+        int actualBlockLost = 0;
+        if (ignoresBlock) {
+            blocked = 0;
+        } else if (blockDamageMultiplier != 1.0) {
+            int blockDamage = (int) Math.round(incoming * blockDamageMultiplier);
+            int blockRemoved = Math.min(target.block(), blockDamage);
+            if (blockRemoved > 0) {
+                target.setBlock(target.block() - blockRemoved);
+                actualBlockLost = blockRemoved;
+            }
+            blocked = Math.min(incoming, (int) Math.floor(blockRemoved / blockDamageMultiplier));
+        } else {
+            blocked = Math.min(target.block(), incoming);
+            if (blocked > 0) {
+                target.setBlock(target.block() - blocked);
+                actualBlockLost = blocked;
+            }
         }
         int hpDamage = incoming - blocked;
+        int beforeHp = target.currentHp();
         if (hpDamage > 0) {
-            target.setCurrentHp(target.currentHp() - hpDamage);
+            target.setCurrentHp(beforeHp - hpDamage);
+            recordEnemyHpLoss(target, beforeHp - target.currentHp());
+            if ((kind == DamageKind.ATTACK || kind == DamageKind.EFFECT) && sourceEntityId >= 0) {
+                CombatParticipant source = participant(sourceEntityId);
+                if (source != null) {
+                    source.recordDamageDealt(hpDamage);
+                }
+            }
         }
         emit(new CombatPresentationEvent.DamageApplied(
             sourceEntityId,
@@ -1565,6 +1858,9 @@ public final class CombatSession {
             target.block()
         ));
 
+        if (actualBlockLost > 0) {
+            dispatchEvent(CombatEvents.ON_BLOCK_LOST, new BlockLostPayload(target.entityId(), actualBlockLost));
+        }
         // Post-Block event fires only if positive damage reached HP.
         if (hpDamage > 0) {
             dispatchEvent(
@@ -1591,7 +1887,9 @@ public final class CombatSession {
             return;
         }
         // Status damage bypasses Block and triggers ON_DAMAGE_TAKEN only (not ON_DAMAGE_DEALT or ON_DAMAGE_TAKEN_BLOCK).
-        target.setCurrentHp(target.currentHp() - hpDamage);
+        int beforeHp = target.currentHp();
+        target.setCurrentHp(beforeHp - hpDamage);
+        recordEnemyHpLoss(target, beforeHp - target.currentHp());
         emit(new CombatPresentationEvent.DamageApplied(
             -1,
             target.entityId(),
@@ -1615,20 +1913,24 @@ public final class CombatSession {
             return;
         }
         if (deltaHp > 0) {
+            int scaledHeal = Math.max(1, (int) Math.round(deltaHp * activeAbilityPotencyMultiplier(sourceEntityId)));
             int before = target.currentHp();
-            target.setCurrentHp(before + deltaHp);
+            target.setCurrentHp(before + scaledHeal);
             int healed = target.currentHp() - before;
+            target.recordHealthHealed(scaledHeal);
             if (healed > 0) {
                 emit(new CombatPresentationEvent.Healed(targetEntityId, healed, target.currentHp()));
             }
             dispatchEvent(
                 CombatEvents.ON_HEALED,
-                new HealPayload(sourceEntityId, targetEntityId, deltaHp, healed)
+                new HealPayload(sourceEntityId, targetEntityId, scaledHeal, healed)
             );
         } else {
             int loss = -deltaHp;
+            int before = target.currentHp();
             // Direct HP loss bypasses Block.
-            target.setCurrentHp(target.currentHp() - loss);
+            target.setCurrentHp(before - loss);
+            recordEnemyHpLoss(target, before - target.currentHp());
             emit(new CombatPresentationEvent.DamageApplied(
                 sourceEntityId,
                 targetEntityId,
@@ -1639,7 +1941,185 @@ public final class CombatSession {
                 target.currentHp(),
                 target.block()
             ));
+            if (sourceEntityId >= 0) {
+                dispatchEvent(
+                    CombatEvents.ON_HP_DRAINED,
+                    new HpDrainedPayload(sourceEntityId, targetEntityId, loss)
+                );
+            }
             resolveLethalIfNeeded(target, sourceEntityId, false);
+        }
+    }
+
+    private void modifyMaxHpInternal(int sourceEntityId, int targetEntityId, int deltaMaxHp) {
+        CombatParticipant target = participant(targetEntityId);
+        if (target == null || !target.isAlive() || isEnded() || deltaMaxHp == 0) {
+            return;
+        }
+        int scaledDelta = deltaMaxHp > 0
+            ? Math.max(1, (int) Math.round(deltaMaxHp * activeAbilityPotencyMultiplier(sourceEntityId)))
+            : deltaMaxHp;
+        int beforeHp = target.currentHp();
+        int updatedMax = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, (long) target.maxHp() + scaledDelta));
+        target.setMaxHp(updatedMax);
+        int hpLost = beforeHp - target.currentHp();
+        if (hpLost > 0) {
+            recordEnemyHpLoss(target, hpLost);
+        }
+    }
+
+    private void gainPermanentMaxHpInternal(int sourceEntityId, int targetEntityId, int deltaMaxHp) {
+        CombatParticipant target = participant(targetEntityId);
+        if (target == null || !target.isAlive() || isEnded() || deltaMaxHp <= 0) {
+            return;
+        }
+        int beforeMax = target.maxHp();
+        int updatedMax = (int) Math.min(Integer.MAX_VALUE, (long) beforeMax + deltaMaxHp);
+        int actualGain = updatedMax - beforeMax;
+        if (actualGain <= 0) {
+            return;
+        }
+        int beforeHp = target.currentHp();
+        target.setMaxHp(updatedMax);
+        target.setCurrentHp((int) Math.min(updatedMax, (long) beforeHp + actualGain));
+        int healed = target.currentHp() - beforeHp;
+        if (healed > 0) {
+            target.recordHealthHealed(healed);
+            emit(new CombatPresentationEvent.Healed(targetEntityId, healed, target.currentHp()));
+        }
+        if (targetEntityId == player().entityId()) {
+            permanentPlayerMaxHpGain = (int) Math.min(Integer.MAX_VALUE, (long) permanentPlayerMaxHpGain + actualGain);
+        }
+    }
+
+    private void removeBlockInternal(int targetEntityId, Integer amountToRemove) {
+        CombatParticipant target = participant(targetEntityId);
+        if (target == null || !target.isAlive() || isEnded() || target.block() <= 0) {
+            return;
+        }
+        int removed = amountToRemove == null
+            ? target.block()
+            : Math.min(target.block(), Math.max(0, amountToRemove));
+        if (removed <= 0) {
+            return;
+        }
+        target.setBlock(target.block() - removed);
+        dispatchEvent(CombatEvents.ON_BLOCK_LOST, new BlockLostPayload(targetEntityId, removed));
+    }
+
+    private void removeLingeringEffectInternal(int ownerEntityId, String lingeringEffectId, Integer stacksToRemove) {
+        CombatParticipant owner = participant(ownerEntityId);
+        if (owner == null || !owner.isAlive() || isEnded() || lingeringEffectId == null || lingeringEffectId.isBlank()) {
+            return;
+        }
+        for (ActiveLingeringEffect effect : List.copyOf(owner.lingeringEffectsInternal())) {
+            if (!effect.isExpired() && lingeringEffectId.equals(effect.effectId())) {
+                int remove = stacksToRemove == null
+                    ? effect.stacks()
+                    : Math.min(effect.stacks(), Math.max(0, stacksToRemove));
+                if (remove > 0) {
+                    effect.addStacks(-remove);
+                    emit(new CombatPresentationEvent.LingeringEffectStacksChanged(
+                        owner.entityId(), effect.instanceId(), effect.effectId(), effect.stacks()
+                    ));
+                    if (effect.isExpired()) {
+                        expireLingeringEffect(owner, effect);
+                    }
+                }
+            }
+        }
+    }
+
+    private void consumeQiInternal(int participantEntityId, Element element, Integer amountToConsume) {
+        CombatParticipant target = participant(participantEntityId);
+        if (target == null || !target.isAlive() || isEnded()) {
+            return;
+        }
+        if (element == null) {
+            target.qiPool().discardExcept(Set.of());
+            return;
+        }
+        int current = target.qiPool().amount(element);
+        if (current <= 0) {
+            return;
+        }
+        int spend = amountToConsume == null ? current : Math.min(current, Math.max(0, amountToConsume));
+        if (spend > 0) {
+            target.qiPool().spend(List.of(QiCostTerm.element(element, spend)), Map.of(element, spend));
+        }
+    }
+
+    private void triggerTurnEffectsInternal(int targetEntityId, String phaseName, String optionalStatusId) {
+        CombatParticipant target = participant(targetEntityId);
+        if (target == null || !target.isAlive() || isEnded() || phaseName == null) {
+            return;
+        }
+        String normalizedPhase = phaseName.trim().toUpperCase(java.util.Locale.ROOT);
+        if (optionalStatusId != null && !optionalStatusId.isBlank()) {
+            ActiveStatus live = target.status(optionalStatusId.trim());
+            if (live == null || live.stacks() <= 0) {
+                return;
+            }
+            CombatStatusEffect def = resolveStatusEffect(live.statusId());
+            if (def == null) {
+                return;
+            }
+            if ("TURN_START".equals(normalizedPhase)) {
+                emit(new CombatPresentationEvent.StatusTriggered(
+                    target.entityId(), live.statusId(), live.polarity(), live.stacks()
+                ));
+                int stacksBefore = live.stacks();
+                def.onTurnStart(new StatusContextImpl(target.entityId(), live.statusId(), stacksBefore));
+                if (!isEnded() && target.isAlive()) {
+                    int decay = def.turnStartStackDecay(live.stacks());
+                    if (decay > 0) {
+                        decayStatusStacks(target, live, decay);
+                    }
+                }
+            } else if ("TURN_END".equals(normalizedPhase)) {
+                int decay = def.turnEndStackDecay(live.stacks());
+                if (decay > 0) {
+                    decayStatusStacks(target, live, decay);
+                }
+            } else {
+                throw new IllegalArgumentException("Unsupported trigger_turn_effects phase: " + phaseName);
+            }
+            return;
+        }
+
+        if ("TURN_START".equals(normalizedPhase)) {
+            triggerStatusesOfPolarity(target, StatusPolarity.POSITIVE);
+            if (isEnded() || !target.isAlive()) {
+                return;
+            }
+            triggerStatusesOfPolarity(target, StatusPolarity.NEGATIVE);
+            if (isEnded() || !target.isAlive()) {
+                return;
+            }
+            dispatchEvent(CombatEvents.ON_TURN_START, new TurnPayload(target.entityId()));
+            applyTurnHybridStackLoss(target, HybridStackLossKind.TURN_START);
+        } else if ("TURN_END".equals(normalizedPhase)) {
+            for (ActiveStatus status : List.copyOf(target.statusesInternal().values())) {
+                CombatStatusEffect def = resolveStatusEffect(status.statusId());
+                if (def != null) {
+                    int decay = def.turnEndStackDecay(status.stacks());
+                    if (decay > 0) {
+                        decayStatusStacks(target, status, decay);
+                    }
+                }
+            }
+            dispatchEvent(CombatEvents.ON_TURN_END, new TurnPayload(target.entityId()));
+            applyTurnHybridStackLoss(target, HybridStackLossKind.TURN_END);
+            for (ActiveLingeringEffect effect : List.copyOf(target.lingeringEffectsInternal())) {
+                if (effect.remainingTurns() != null) {
+                    effect.decrementTurn();
+                    if (effect.isExpired()) {
+                        expireLingeringEffect(target, effect);
+                    }
+                }
+            }
+        } else {
+            throw new IllegalArgumentException("Unsupported trigger_turn_effects phase: " + phaseName);
         }
     }
 
@@ -1663,6 +2143,12 @@ public final class CombatSession {
             }
         }
         target.setAlive(false);
+        if (target.side() == CombatSide.ENEMY_SIDE && !abilityExecutionStack.isEmpty()) {
+            AbilityExecution exec = abilityExecutionStack.peek();
+            if (exec.actorEntityId == 0 && exec.ability != null) {
+                abilitiesThatDefeatedEnemy.add(exec.ability.id());
+            }
+        }
         emit(new CombatPresentationEvent.ParticipantDefeated(target.entityId(), killerEntityId));
         ParticipantDefeatedPayload defeatedPayload = new ParticipantDefeatedPayload(target.entityId(), killerEntityId);
         dispatchEvent(CombatEvents.ON_PARTICIPANT_DEFEATED, defeatedPayload);
@@ -1987,15 +2473,23 @@ public final class CombatSession {
         int triggerStacks,
         Object payload
     ) {
+        Ability triggerAbility = payload instanceof AbilityActivatedPayload act ? act.ability()
+            : (payload instanceof AbilityResolvedPayload res ? res.ability() : null);
         for (HybridChildEffect child : hybrid.effects()) {
             if (isEnded() || !owner.isAlive()) {
                 return;
             }
+            List<Integer> childTargets = resolveHybridChildTargets(owner, child.targeting(), payload);
+            CombatParticipant condTarget = childTargets.isEmpty() ? null : participant(childTargets.getFirst());
             if (child.bonusConditions() != null
-                && !child.bonusConditions().evaluate(new ConditionEvaluationContext(owner.previousActiveAbilityId()))) {
+                && !child.bonusConditions().evaluate(new ConditionEvaluationContext(
+                    owner.previousActiveAbilityId(),
+                    triggerAbility,
+                    owner,
+                    condTarget
+                ))) {
                 continue;
             }
-            List<Integer> childTargets = resolveHybridChildTargets(owner, child.targeting(), payload);
             if (childTargets.isEmpty()) {
                 continue;
             }
@@ -2007,7 +2501,7 @@ public final class CombatSession {
                     "Unknown registered ability effect ID: " + child.effectId()
                 ));
             if (def instanceof CombatImmediateEffect immediate) {
-                immediate.execute(new EffectContextImpl(owner.entityId(), childTargets, childTargets, params));
+                immediate.execute(new EffectContextImpl(owner.entityId(), childTargets, childTargets, params, payload));
             } else if (def instanceof CombatLingeringEffect) {
                 Object stacksParam = params.get("stacks");
                 int stacks = stacksParam instanceof Number n ? n.intValue() : 1;
@@ -2062,8 +2556,12 @@ public final class CombatSession {
                 payload instanceof DamagePayload dmg && dmg.targetEntityId() == ownerEntityId;
             case CombatEvents.ON_HEALED ->
                 payload instanceof HealPayload heal && heal.targetEntityId() == ownerEntityId;
+            case CombatEvents.ON_HP_DRAINED ->
+                payload instanceof HpDrainedPayload hp && hp.sourceEntityId() == ownerEntityId;
             case CombatEvents.ON_BLOCK_GAINED ->
                 payload instanceof BlockGainedPayload block && block.targetEntityId() == ownerEntityId;
+            case CombatEvents.ON_BLOCK_LOST ->
+                payload instanceof BlockLostPayload block && block.targetEntityId() == ownerEntityId;
             case CombatEvents.ON_STATUS_APPLIED ->
                 payload instanceof StatusAppliedPayload status && status.sourceEntityId() == ownerEntityId;
             case CombatEvents.ON_QI_GAINED ->
@@ -2121,7 +2619,11 @@ public final class CombatSession {
             return List.of(dmg.sourceEntityId());
         } else if (payload instanceof HealPayload heal) {
             return List.of(heal.sourceEntityId());
+        } else if (payload instanceof HpDrainedPayload hp) {
+            return List.of(hp.sourceEntityId());
         } else if (payload instanceof BlockGainedPayload block) {
+            return List.of(block.targetEntityId());
+        } else if (payload instanceof BlockLostPayload block) {
             return List.of(block.targetEntityId());
         } else if (payload instanceof StatusAppliedPayload status) {
             return List.of(status.sourceEntityId());
@@ -2148,7 +2650,11 @@ public final class CombatSession {
             return List.of(dmg.targetEntityId());
         } else if (payload instanceof HealPayload heal) {
             return List.of(heal.targetEntityId());
+        } else if (payload instanceof HpDrainedPayload hp) {
+            return List.of(hp.targetEntityId());
         } else if (payload instanceof BlockGainedPayload block) {
+            return List.of(block.targetEntityId());
+        } else if (payload instanceof BlockLostPayload block) {
             return List.of(block.targetEntityId());
         } else if (payload instanceof StatusAppliedPayload status) {
             return List.of(status.targetEntityId());
@@ -2382,11 +2888,13 @@ public final class CombatSession {
 
     private static final class AbilityExecution {
         private final int actorEntityId;
+        private final Ability ability;
         private boolean performedAttack;
         private final Map<String, Integer> attackEffectStacks = new HashMap<>();
 
-        private AbilityExecution(int actorEntityId) {
+        private AbilityExecution(int actorEntityId, Ability ability) {
             this.actorEntityId = actorEntityId;
+            this.ability = ability;
         }
     }
 
@@ -2456,6 +2964,41 @@ public final class CombatSession {
         }
 
         @Override
+        public void removeLingeringEffect(int ownerEntityId, String lingeringEffectId, Integer stacksToRemove) {
+            removeLingeringEffectInternal(ownerEntityId, lingeringEffectId, stacksToRemove);
+        }
+
+        @Override
+        public void modifyMaxHp(int sourceEntityId, int targetEntityId, int deltaMaxHp) {
+            modifyMaxHpInternal(sourceEntityId, targetEntityId, deltaMaxHp);
+        }
+
+        @Override
+        public void gainPermanentMaxHp(int sourceEntityId, int targetEntityId, int deltaMaxHp) {
+            gainPermanentMaxHpInternal(sourceEntityId, targetEntityId, deltaMaxHp);
+        }
+
+        @Override
+        public void removeBlock(int targetEntityId, Integer amountToRemove) {
+            removeBlockInternal(targetEntityId, amountToRemove);
+        }
+
+        @Override
+        public void consumeQi(int participantEntityId, Element element, Integer amountToConsume) {
+            consumeQiInternal(participantEntityId, element, amountToConsume);
+        }
+
+        @Override
+        public void triggerTurnEffects(int targetEntityId, String phase, String optionalStatusId) {
+            triggerTurnEffectsInternal(targetEntityId, phase, optionalStatusId);
+        }
+
+        @Override
+        public int maxSingleEnemyHpLoss() {
+            return CombatSession.this.maxSingleEnemyHpLoss;
+        }
+
+        @Override
         public void modifySpeed(int participantEntityId, double newSpeed) {
             modifySpeedInternal(participantEntityId, newSpeed);
         }
@@ -2476,17 +3019,20 @@ public final class CombatSession {
         private final List<Integer> targetEntityIds;
         private final List<Integer> cardTargetEntityIds;
         private final Map<String, Object> params;
+        private final Object triggerPayload;
 
         private EffectContextImpl(
             int sourceEntityId,
             List<Integer> targetEntityIds,
             List<Integer> cardTargetEntityIds,
-            Map<String, Object> params
+            Map<String, Object> params,
+            Object triggerPayload
         ) {
             this.sourceEntityId = sourceEntityId;
             this.targetEntityIds = List.copyOf(targetEntityIds);
             this.cardTargetEntityIds = List.copyOf(cardTargetEntityIds);
             this.params = params == null ? Map.of() : Map.copyOf(params);
+            this.triggerPayload = triggerPayload;
         }
 
         @Override
@@ -2507,6 +3053,11 @@ public final class CombatSession {
         @Override
         public Map<String, Object> params() {
             return params;
+        }
+
+        @Override
+        public Object triggerPayload() {
+            return triggerPayload;
         }
     }
 

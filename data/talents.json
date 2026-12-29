@@ -1,0 +1,63 @@
+{
+  "talents": [
+    {
+      "id": "sturdy_constitution",
+      "name": "Sturdy Constitution",
+      "rarity": "common",
+      "effects": [
+        {
+          "id": "add_max_hp",
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "id": "balanced_affinity",
+      "name": "Balanced Affinity",
+      "rarity": "common",
+      "effects": [
+        {
+          "id": "add_all_spirit_roots",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "id": "early_insight",
+      "name": "Early Insight",
+      "rarity": "common",
+      "effects": [
+        {
+          "id": "add_cultivation_points",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "id": "severed_roots",
+      "name": "Severed Roots",
+      "rarity": "uncommon",
+      "effects": [
+        {
+          "id": "add_all_spirit_roots",
+          "amount": -1
+        }
+      ]
+    },
+    {
+      "id": "qi_reservoir",
+      "name": "Qi Reservoir",
+      "rarity": "rare",
+      "effects": [
+        {
+          "id": "add_passive_slots",
+          "amount": 1
+        },
+        {
+          "id": "add_passive_ability",
+          "abilityId": "passive_1_generate_qi_start"
+        }
+      ]
+    }
+  ]
+}

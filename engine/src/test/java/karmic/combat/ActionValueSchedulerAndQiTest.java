@@ -373,6 +373,12 @@ class ActionValueSchedulerAndQiTest {
                 "encounter": 20,
                 "recovery": 20
               },
+              "talent_rarity_weights": {
+                "common": 60,
+                "uncommon": 25,
+                "rare": 12,
+                "legendary": 3
+              },
               "base_talent_reroll_cost": 5,
               "base_root_reroll_cost": 2,
               "base_cultivation_points_per_node": 1,

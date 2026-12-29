@@ -8,6 +8,7 @@ public final class RealmProgression {
     public static final int MIN_REALM = 1;
     public static final int MAX_REALM = 5;
     public static final int MAX_SPIRIT_ROOT = 1024;
+    public static final int MAX_PASSIVE_SLOTS = 4;
 
     private static final List<Realm> REALMS = List.of(
         new Realm(1, 2, 0),
@@ -24,6 +25,18 @@ public final class RealmProgression {
             throw new IllegalArgumentException("Realm level must be between " + MIN_REALM + " and " + MAX_REALM);
         }
         return REALMS.get(level - 1);
+    }
+
+    public static Realm realmForLevel(int level, int bonusPassiveSlots) {
+        if (bonusPassiveSlots < 0) {
+            throw new IllegalArgumentException("bonusPassiveSlots must be non-negative");
+        }
+        Realm base = realmForLevel(level);
+        if (bonusPassiveSlots == 0) {
+            return base;
+        }
+        int passiveSlots = Math.min(MAX_PASSIVE_SLOTS, base.passiveSlots() + bonusPassiveSlots);
+        return new Realm(base.level(), base.activeSlots(), passiveSlots);
     }
 
     public static int clampSpiritRoot(int value) {

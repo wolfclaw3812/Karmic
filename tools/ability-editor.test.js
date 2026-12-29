@@ -249,3 +249,260 @@ test("ability realm field can be set, cleared, and validated as an integer", () 
   assert.equal("realm" in ability, false);
   assert.equal(context.validate().length, 0);
 });
+
+test("ability use_conditions validates allowed values and rejects passive abilities", () => {
+  const context = harness(["next_attack_damage"]);
+  context.validDoc = {
+    abilities: [
+      { id: "a1", name: "A1", type: "ACTIVE", cost: [], use_conditions: ["once_per_turn", "once_per_combat"], effects: [{ id: "attack", amount: 3 }] }
+    ]
+  };
+  vm.runInContext("docRoot = validDoc;", context);
+  assert.equal(context.validate().length, 0);
+
+  context.invalidDoc = {
+    abilities: [
+      { id: "a_bad", name: "Bad", type: "ACTIVE", cost: [], use_conditions: ["unknown_limit"], effects: [{ id: "attack", amount: 3 }] },
+      { id: "p_bad", name: "PBad", type: "PASSIVE", cost: [], use_conditions: ["once_per_turn"], effects: [{ id: "attack", amount: 3 }] }
+    ]
+  };
+  vm.runInContext("docRoot = invalidDoc;", context);
+  const errors = context.validate();
+  assert.ok(errors.some(error => error.includes("invalid use_conditions")));
+  assert.ok(errors.some(error => error.includes("passive abilities cannot have use_conditions")));
+});
+
+test("hybrid child effects add button and param inputs stay scoped to the hybrid child list", () => {
+  class TreeElement extends Element {
+    querySelector(selector) {
+      for (const child of this.children) {
+        const found = child.findExisting(selector);
+        if (found) return found;
+      }
+      return this.nodes[selector] ||= new TreeElement();
+    }
+    findExisting(selector) {
+      for (const child of this.children) {
+        const found = child.findExisting(selector);
+        if (found) return found;
+      }
+      return this.nodes[selector] || null;
+    }
+    querySelectorAll(selector) {
+      const own = super.querySelectorAll(selector);
+      const nested = this.children.flatMap(child => child.querySelectorAll(selector));
+      return [...own, ...nested];
+    }
+  }
+  const byId = {};
+  const context = vm.createContext({
+    window: { KarmicLingeringEffects: ["next_attack_damage"], KarmicStatusEffects: ["poison"] },
+    document: { createElement: () => new TreeElement(), getElementById: id => byId[id] ||= new TreeElement() }
+  });
+  vm.runInContext(script.slice(0, script.indexOf('$("btnOpen").onclick')), context);
+  vm.runInContext("changed = () => {}; renderMain = () => {};", context);
+
+  const effects = [
+    {
+      id: "hybrid_lingering",
+      trigger: "ON_TURN_START",
+      stacks: 1,
+      scaling: "FIXED",
+      stackLoss: { kind: "NONE" },
+      effects: [{ id: "attack", amount: 3, targeting: "RANDOM_ENEMY" }]
+    }
+  ];
+  const main = new TreeElement();
+  context.renderEffects(effects, "Effects", main);
+
+  const outerCard = main.children[0];
+  const outerBox = outerCard.nodes[".effects"].children[0];
+  const hybridWrap = outerBox.nodes[".extra-editors"].children[0];
+  const childCard = hybridWrap.nodes[".hybrid-children"].children[0];
+
+  // Adding via the hybrid child card pushes to hybrid.effects, not the outer ability effects.
+  childCard.nodes[".preset"].value = "defend";
+  childCard.nodes[".add"].onclick();
+  assert.equal(effects.length, 1);
+  assert.equal(effects[0].effects.length, 2);
+  assert.equal(effects[0].effects[1].id, "defend");
+
+  // Adding via the outer card still pushes to the outer ability effects.
+  outerCard.nodes[".preset"].value = "attack";
+  outerCard.nodes[".add"].onclick();
+  assert.equal(effects.length, 2);
+  assert.equal(effects[1].id, "attack");
+
+  // Editing a child effect's param input updates the child effect without throwing.
+  const childBox = childCard.nodes[".effects"].children[0];
+  const amountInput = childBox.nodes['[data-param="amount"]'];
+  amountInput.value = "7";
+  amountInput.oninput();
+  assert.equal(effects[0].effects[0].amount, 7);
+});
+
+test("scaled_effect preset and validation enforce effect, source, metric, and dependent params", () => {
+  const context = harness(["next_attack_damage"]);
+  context.validDoc = {
+    abilities: [
+      {
+        id: "monolith",
+        name: "Monolith",
+        type: "ACTIVE",
+        cost: [],
+        effects: [
+          { id: "scaled_effect", effect: "attack", source: "SELF", metric: "BLOCK", percent: 125 },
+          { id: "scaled_effect", effect: "apply_status", statusId: "weak", source: "TARGET", metric: "STATUS_STACKS", metricStatusId: "poison", percent: 50 }
+        ]
+      }
+    ]
+  };
+  vm.runInContext("docRoot = validDoc;", context);
+  assert.equal(context.validate().length, 0);
+
+  context.invalidDoc = {
+    abilities: [
+      {
+        id: "bad_scaled",
+        name: "Bad Scaled",
+        type: "ACTIVE",
+        cost: [],
+        effects: [
+          { id: "scaled_effect", effect: "unknown", source: "NOPE", metric: "BAD_METRIC" },
+          { id: "scaled_effect", effect: "apply_status", source: "SELF", metric: "BLOCK", percent: 100 }
+        ]
+      }
+    ]
+  };
+  vm.runInContext("docRoot = invalidDoc;", context);
+  const errors = context.validate();
+  assert.ok(errors.some(e => e.includes(".effect: choose")));
+  assert.ok(errors.some(e => e.includes(".source: choose")));
+  assert.ok(errors.some(e => e.includes(".metric: choose")));
+  assert.ok(errors.some(e => e.includes(".statusId: non-empty string is required for apply_status")));
+});
+
+test("scaled_effect renders dropdowns for effect, source, and metric and surfaces dependent fields", () => {
+  const context = harness(["next_attack_damage"]);
+  const effects = [{ id: "scaled_effect", effect: "attack", source: "SELF", metric: "BLOCK", percent: 100 }];
+  const main = new Element();
+  context.renderEffects(effects, "Effects", main);
+
+  const box = main.children[0].querySelector(".effects").children[0];
+  assert.match(box.innerHTML, /<select data-param="effect"/);
+  assert.match(box.innerHTML, /<select data-param="source"/);
+  assert.match(box.innerHTML, /<select data-param="metric"/);
+  assert.match(box.innerHTML, /<option value="apply_status">/);
+  assert.match(box.innerHTML, /<option value="ALL_ENEMIES">/);
+  assert.match(box.innerHTML, /<option value="NEGATIVE_STATUS_TYPES">/);
+
+  const effectSelect = box.querySelector('[data-param="effect"]');
+  effectSelect.value = "apply_status";
+  effectSelect.oninput();
+  assert.equal(effects[0].effect, "apply_status");
+
+  const sourceSelect = box.querySelector('[data-param="source"]');
+  sourceSelect.value = "TARGET";
+  sourceSelect.oninput();
+  assert.equal(effects[0].source, "TARGET");
+
+  const metricSelect = box.querySelector('[data-param="metric"]');
+  metricSelect.value = "STATUS_STACKS";
+  metricSelect.oninput();
+  assert.equal(effects[0].metric, "STATUS_STACKS");
+
+  const rerenderedMain = new Element();
+  context.renderEffects(effects, "Effects", rerenderedMain);
+  const rerenderedBox = rerenderedMain.children[0].querySelector(".effects").children[0];
+  assert.match(rerenderedBox.innerHTML, /data-param="statusId"/);
+  assert.match(rerenderedBox.innerHTML, /data-param="metricStatusId"/);
+});
+
+test("extended scaled_effect, bonusConditions, runGrowth, and temp_abilities.json all validate cleanly", () => {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "lingering-effects.js"), "utf8")
+      .replace(/^window\.KarmicLingeringEffects\s*=\s*/, "")
+      .replace(/;\s*$/, "")
+  );
+  const context = harness(catalog);
+
+  const tempJson = fs.readFileSync(path.join(__dirname, "..", "temp_abilities.json"), "utf8");
+  context.loadAbilityText(tempJson, "temp_abilities.json", {});
+  assert.deepEqual([...context.validate()], []);
+
+  context.badSpiritDoc = {
+    abilities: [
+      {
+        id: "bad_spirit",
+        name: "Bad Spirit",
+        type: "ACTIVE",
+        cost: [],
+        runGrowth: { mode: "GLOBAL", category: "unknown", trigger: "BAD_TRIGGER" },
+        effects: [
+          { id: "scaled_effect", effect: "attack", source: "SELF", metric: "MAX_HP", consumeMetric: true, repeatMetric: "NOPE" },
+          {
+            id: "attack",
+            amount: 5,
+            bonusConditions: {
+              combinator: "OR",
+              conditions: [{ type: "SELF_HAS_LINGERING", lingeringId: "", minStacks: 0 }]
+            }
+          }
+        ]
+      }
+    ]
+  };
+  vm.runInContext("docRoot = badSpiritDoc;", context);
+  const errors = [...context.validate()];
+  assert.ok(errors.some(e => e.includes("runGrowth.category")));
+  assert.ok(errors.some(e => e.includes("runGrowth.trigger")));
+  assert.ok(errors.some(e => e.includes("consumeMetric: metric MAX_HP cannot be consumed")));
+  assert.ok(errors.some(e => e.includes("repeatMetric")));
+  assert.ok(errors.some(e => e.includes("lingeringId: non-empty string is required")));
+  assert.ok(errors.some(e => e.includes("minStacks: integer >= 1 is required")));
+});
+
+test("abilities can be reordered via sidebar up/down arrows, drag-and-drop, and Sort A-Z while preserving selection", () => {
+  const context = harness(["sharpness"]);
+  context.initialDoc = {
+    abilities: [
+      { id: "charlie", name: "Charlie", type: "ACTIVE", cost: [], effects: [{ id: "attack", amount: 3 }] },
+      { id: "alpha", name: "Alpha", type: "ACTIVE", cost: [], effects: [{ id: "defend", amount: 4 }] },
+      { id: "bravo", name: "Bravo", type: "ACTIVE", cost: [], effects: [{ id: "attack", amount: 5 }] }
+    ]
+  };
+  vm.runInContext("docRoot = initialDoc; selectedIndex = 1;", context);
+  context.renderSidebar();
+
+  const list = context.document.getElementById("abilityList");
+  assert.equal(list.children.length, 3);
+  assert.match(list.children[0].innerHTML, /class="small move-up"[^>]*disabled/);
+  assert.match(list.children[2].innerHTML, /class="small move-down"[^>]*disabled/);
+
+  // Move selected "alpha" (index 1) up to index 0 -> selection follows "alpha" to 0.
+  list.children[1].querySelector(".move-up").onclick();
+  assert.deepEqual(
+    vm.runInContext("docRoot.abilities.map(a => a.id)", context),
+    ["alpha", "charlie", "bravo"]
+  );
+  assert.equal(vm.runInContext("selectedIndex", context), 0);
+
+  // Drag "bravo" (index 2) onto index 0 (above selected "alpha" at 0) -> selection shifts to index 1 ("alpha").
+  context.renderSidebar();
+  list.children[2].ondragstart({});
+  list.children[0].ondrop({});
+  assert.deepEqual(
+    vm.runInContext("docRoot.abilities.map(a => a.id)", context),
+    ["bravo", "alpha", "charlie"]
+  );
+  assert.equal(vm.runInContext("selectedIndex", context), 1);
+  assert.equal(vm.runInContext("docRoot.abilities[selectedIndex].id", context), "alpha");
+
+  // Sort A-Z orders abilities alphabetically by ID and keeps "alpha" selected at index 0.
+  context.sortAbilitiesById();
+  assert.deepEqual(
+    vm.runInContext("docRoot.abilities.map(a => a.id)", context),
+    ["alpha", "bravo", "charlie"]
+  );
+  assert.equal(vm.runInContext("selectedIndex", context), 0);
+});

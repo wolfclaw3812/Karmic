@@ -10,7 +10,9 @@ dependencies {
     implementation platform("org.lwjgl:lwjgl-bom:$lwjglVersion")
     implementation "com.badlogicgames.gdx:gdx:$gdxVersion"
     implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion"
+    implementation "com.badlogicgames.gdx:gdx-freetype:$gdxVersion"
     runtimeOnly "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
+    runtimeOnly "com.badlogicgames.gdx:gdx-freetype-platform:$gdxVersion:natives-desktop"
 
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -27,4 +29,14 @@ tasks.named('run') {
     if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
         jvmArgs += '-XstartOnFirstThread'
     }
+}
+
+// Developer-only: scripted screen walkthrough that writes screenshots to desktop/build/ui-tour.
+tasks.register('uiTour', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'karmic.desktop.screens.UiTour'
+    workingDir = rootProject.projectDir
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    args layout.buildDirectory.dir('ui-tour').get().asFile.absolutePath
 }

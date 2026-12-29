@@ -1,5 +1,6 @@
 package karmic.map;
 
+import karmic.engine.EngineContracts.NodeCategory;
 import karmic.engine.GameRandom;
 
 import java.util.ArrayDeque;
@@ -18,6 +19,7 @@ public final class FloorMapGeneratorTest {
         multipleConnectionLayoutsHonorTheirMinimum();
         firstColumnHonorsMinimumNodeCount();
         generatorConsumesTheSharedRandomStream();
+        eventNodeCapLimitsEncounterNodesWithoutColumnBias();
     }
 
     private static void standardMapsAreDeterministicAndReachable() {
@@ -131,6 +133,89 @@ public final class FloorMapGeneratorTest {
         for (String id : nodes.keySet()) {
             check(canReachEnd.contains(id), "every node must be able to reach the end");
         }
+    }
+
+    private static void eventNodeCapLimitsEncounterNodesWithoutColumnBias() {
+        FloorMapGenerator.MapConfig config = FloorMapGenerator.MapConfig.standard();
+        Map<NodeCategory, Integer> heavyEventWeights = Map.of(
+            NodeCategory.COMBAT, 20,
+            NodeCategory.BOUNTY, 10,
+            NodeCategory.ENCOUNTER, 80,
+            NodeCategory.RECOVERY, 10
+        );
+
+        for (int seed = 0; seed < 100; seed++) {
+            FloorMapGenerator.FloorMap zeroCapMap = GENERATOR.generate(
+                1,
+                new GameRandom(seed),
+                config,
+                heavyEventWeights,
+                0
+            );
+            long eventNodes = zeroCapMap.allNodes().stream()
+                .filter(node -> node.category() == NodeCategory.ENCOUNTER)
+                .count();
+            check(eventNodes == 0, "floor with 0 possible events must generate 0 ENCOUNTER nodes");
+            checkReachabilityAndEdges(zeroCapMap, config);
+        }
+
+        int earlyColumnEvents = 0;
+        int lateColumnEvents = 0;
+        for (int seed = 0; seed < 200; seed++) {
+            FloorMapGenerator.FloorMap capped = GENERATOR.generate(
+                1,
+                new GameRandom(seed),
+                config,
+                heavyEventWeights,
+                2
+            );
+            FloorMapGenerator.FloorMap duplicate = GENERATOR.generate(
+                1,
+                new GameRandom(seed),
+                config,
+                heavyEventWeights,
+                2
+            );
+            check(capped.equals(duplicate), "capped event map generation must remain deterministic");
+            checkReachabilityAndEdges(capped, config);
+
+            int eventNodes = 0;
+            for (FloorMapGenerator.Node node : capped.allNodes()) {
+                if (node.category() == NodeCategory.ENCOUNTER) {
+                    eventNodes++;
+                    if (node.column() <= 4) {
+                        earlyColumnEvents++;
+                    } else {
+                        lateColumnEvents++;
+                    }
+                }
+            }
+            check(eventNodes <= 2, "floor must never generate more ENCOUNTER nodes than maxEventNodes");
+        }
+        check(earlyColumnEvents > 0 && lateColumnEvents > 0,
+            "capped event nodes must appear across both early and late columns");
+
+        boolean threwNegative = false;
+        try {
+            GENERATOR.generate(1, new GameRandom(1), config, heavyEventWeights, -1);
+        } catch (IllegalArgumentException expected) {
+            threwNegative = true;
+        }
+        check(threwNegative, "negative maxEventNodes must be rejected");
+
+        Map<NodeCategory, Integer> onlyEncounter = Map.of(
+            NodeCategory.COMBAT, 0,
+            NodeCategory.BOUNTY, 0,
+            NodeCategory.ENCOUNTER, 100,
+            NodeCategory.RECOVERY, 0
+        );
+        boolean threwNoFallback = false;
+        try {
+            GENERATOR.generate(1, new GameRandom(1), config, onlyEncounter, 0);
+        } catch (IllegalArgumentException expected) {
+            threwNoFallback = true;
+        }
+        check(threwNoFallback, "capping ENCOUNTER nodes with no positive fallback category must throw");
     }
 
     private static void check(boolean condition, String message) {

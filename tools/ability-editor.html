@@ -27,9 +27,14 @@
   .sidebar { background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
   .sidebar-top { padding:10px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px; }
   .ability-list { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:6px; }
-  .ability-item { padding:8px 10px; text-align:left; border-radius:6px; border:1px solid transparent; background:var(--panel-2); cursor:pointer; }
-  .ability-item.active { border-color:var(--accent); background:#22304a; }
+  .ability-row { display:flex; align-items:stretch; gap:4px; border-radius:6px; border:1px solid transparent; background:var(--panel-2); padding:2px; }
+  .ability-row.active { border-color:var(--accent); background:#22304a; }
+  .ability-row.drag-over { border-color:var(--ok); }
+  .ability-item { flex:1; min-width:0; padding:6px 8px; text-align:left; border-radius:4px; border:0; background:transparent; cursor:pointer; }
+  .ability-item:hover { border-color:transparent; }
   .ability-item .meta { font-size:11px; color:var(--muted); margin-top:3px; overflow-wrap:anywhere; }
+  .ability-move { display:flex; flex-direction:column; justify-content:center; gap:2px; padding-right:2px; }
+  .ability-move button { padding:1px 6px; font-size:10px; line-height:1.2; }
   .main { overflow-y:auto; padding:16px 20px 40px; display:flex; flex-direction:column; gap:16px; min-height:0; }
   .preview-pane { background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
   .preview-header { padding:10px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; }
@@ -76,6 +81,7 @@
       <div class="row">
         <button id="btnNew" class="primary" style="flex:1">+ New Ability</button>
         <button id="btnDuplicate">Duplicate</button>
+        <button id="btnSortAz" title="Sort abilities alphabetically by ID">Sort A–Z</button>
       </div>
     </div>
     <div id="abilityList" class="ability-list"></div>
@@ -94,6 +100,7 @@
 "use strict";
 const ELEMENTS = ["metal", "wood", "water", "fire", "earth"];
 const TARGETS = ["SELF", "TARGET_ENEMY", "TARGET_ALLY", "ALL_ENEMIES", "ALL_ALLIES"];
+const USE_CONDITIONS = ["once_per_turn", "once_per_combat", "first_action_only"];
 const EFFECT_TARGETS = ["SELF", "ALL_ENEMIES", "ALL_ALLIES"];
 const HYBRID_CHILD_TARGETS = ["SELF", "ALL_ENEMIES", "ALL_ALLIES", "RANDOM_ENEMY", "EVENT_SOURCE", "EVENT_TARGET"];
 const LIFECYCLE_EVENTS = [
@@ -101,9 +108,16 @@ const LIFECYCLE_EVENTS = [
   "ON_ABILITY_ACTIVATED", "ON_ABILITY_RESOLVED",
   "ON_BEFORE_ATTACK_CALC", "ON_BEFORE_DEFEND_CALC",
   "ON_DAMAGE_DEALT", "ON_DAMAGE_TAKEN", "ON_DAMAGE_TAKEN_BLOCK",
-  "ON_HEALED", "ON_BLOCK_GAINED", "ON_STATUS_APPLIED",
+  "ON_HEALED", "ON_HP_DRAINED", "ON_BLOCK_GAINED", "ON_BLOCK_LOST", "ON_STATUS_APPLIED",
   "ON_QI_GAINED", "ON_QI_DRAWN",
   "ON_PARTICIPANT_DEFEATED", "ON_ANY_PARTICIPANT_DEFEATED"
+];
+const TURN_PHASES = ["TURN_START", "TURN_END"];
+const SPIRIT_CATEGORIES = ["sublimity", "adamance", "transcendance"];
+const SPIRIT_GLOBAL_TRIGGERS = ["ON_NODE_COMPLETED", "ON_COMBAT_COMPLETED", "ON_FLOOR_COMPLETED"];
+const SPIRIT_INDIVIDUAL_TRIGGERS = [
+  "ON_NODE_COMPLETED", "ON_COMBAT_COMPLETED", "ON_FLOOR_COMPLETED",
+  "ON_ENEMY_DEFEATED_BY_ABILITY", "ON_COMBAT_ENDED_ABOVE_HP_PERCENT"
 ];
 const HYBRID_SCALING_MODES = ["FIXED", "PER_STACK"];
 const HYBRID_STACK_LOSS_KINDS = ["NONE", "ON_TRIGGER", "TURN_START", "TURN_END", "ON_EVENT"];
@@ -120,19 +134,36 @@ const BONUS_CONDITION_SCHEMAS = {
   ID_EQUALS: { label: "Previous ID equals", fields: [["value", "ability-id", "Previous ability ID"]] },
   ID_CONTAINS: { label: "Previous ID contains", fields: [["value", "ability-id", "Substring"]] },
   ID_NOT_EQUALS: { label: "Previous ID does NOT equal", fields: [["value", "ability-id", "Previous ability ID"]] },
-  ID_NOT_CONTAINS: { label: "Previous ID does NOT contain", fields: [["value", "ability-id", "Substring"]] }
+  ID_NOT_CONTAINS: { label: "Previous ID does NOT contain", fields: [["value", "ability-id", "Substring"]] },
+  ABILITY_ELEMENT_IS: { label: "Ability requires element", fields: [["element", "element", "Element"]] },
+  HEALED_THIS_TURN_AT_LEAST: { label: "Self healed this turn >=", fields: [["amount", "positive-int", "Min HP healed"]] },
+  TARGET_HAS_NEGATIVE_STATUS: { label: "Target negative status types >=", fields: [["minTypes", "optional-positive-int", "Min types (default 1)"]] },
+  SELF_HAS_STATUS: { label: "Self has status >=", fields: [["statusId", "status", "Status ID"], ["minStacks", "optional-positive-int", "Min stacks (default 1)"]] },
+  TARGET_HAS_STATUS: { label: "Target has status >=", fields: [["statusId", "status", "Status ID"], ["minStacks", "optional-positive-int", "Min stacks (default 1)"]] },
+  SELF_HAS_LINGERING: { label: "Self has lingering >=", fields: [["lingeringId", "lingering", "Lingering ID"], ["minStacks", "optional-positive-int", "Min stacks (default 1)"]] },
+  SELF_HAS_MORE_BLOCK_THAN_TARGET: { label: "Self has more Block than target", fields: [] },
+  SELF_HP_PERCENT_BELOW: { label: "Self HP % below", fields: [["percent", "percent", "Percent (0-100)"]] },
+  SELF_HP_PERCENT_ABOVE: { label: "Self HP % above", fields: [["percent", "percent", "Percent (0-100)"]] },
+  TARGET_HP_PERCENT_BELOW: { label: "Target HP % below", fields: [["percent", "percent", "Percent (0-100)"]] },
+  TARGET_HP_PERCENT_ABOVE: { label: "Target HP % above", fields: [["percent", "percent", "Percent (0-100)"]] }
 };
 const PRESETS = {
   attack: { id:"attack", amount:3 },
   defend: { id:"defend", amount:3 },
   effect_damage: { id:"effect_damage", amount:3 },
   direct_hp: { id:"direct_hp", amount:-1 },
+  modify_max_hp: { id:"modify_max_hp", amount:5 },
+  permanent_max_hp: { id:"permanent_max_hp", amount:3 },
   apply_status: { id:"apply_status", statusId:"poison", stacks:1 },
   remove_status: { id:"remove_status", statusId:"poison" },
+  remove_block: { id:"remove_block" },
   transfer_random_debuff: { id:"transfer_random_debuff", stacks:1 },
   gain_qi: { id:"gain_qi", element:"fire", amount:1 },
   draw_qi: { id:"draw_qi", amount:1 },
   apply_lingering: { id:"apply_lingering", lingeringId:"", stacks:1 },
+  remove_lingering: { id:"remove_lingering", lingeringId:"", stacks:1 },
+  trigger_turn_effects: { id:"trigger_turn_effects", phase:"TURN_START" },
+  scaled_effect: { id:"scaled_effect", effect:"attack", source:"SELF", metric:"BLOCK", percent:100 },
   hybrid_lingering: {
     id:"hybrid_lingering",
     trigger:"ON_TURN_START",
@@ -142,16 +173,74 @@ const PRESETS = {
     effects:[{ id:"attack", amount:3, targeting:"RANDOM_ENEMY" }]
   }
 };
+const SCALED_EFFECTS = [
+  "attack", "defend", "effect_damage", "direct_hp", "modify_max_hp", "permanent_max_hp",
+  "apply_status", "remove_status", "remove_block",
+  "gain_qi", "draw_qi", "apply_lingering", "remove_lingering"
+];
+const SCALED_SOURCES = ["SELF", "TARGET", "ALL_ENEMIES", "ALL_ALLIES"];
+const SCALED_METRICS = [
+  "BLOCK", "CURRENT_HP", "MAX_HP", "MISSING_HP",
+  "CURRENT_HP_DIFF", "MAX_HP_DIFF", "MAX_ENEMY_HP_LOSS", "EVENT_AMOUNT",
+  "TOTAL_QI", "ELEMENT_QI",
+  "STATUS_STACKS", "POSITIVE_STATUS_TYPES", "NEGATIVE_STATUS_TYPES", "POSITIVE_STATUS_STACKS", "NEGATIVE_STATUS_STACKS",
+  "LINGERING_STACKS",
+  "SUBLIMITY", "ADAMANCE", "TRANSCENDANCE"
+];
+const CONSUMABLE_SCALED_METRICS = ["BLOCK", "STATUS_STACKS", "LINGERING_STACKS", "ELEMENT_QI", "TOTAL_QI"];
 const EFFECT_FIELDS = {
   attack: [["amount", "number"]], defend: [["amount", "number"]],
   effect_damage: [["amount", "number"]], direct_hp: [["amount", "number"]],
+  modify_max_hp: [["amount", "number"]],
+  permanent_max_hp: [["amount", "number"]],
   apply_status: [["statusId", "status"], ["stacks", "number"]],
   remove_status: [["statusId", "status"], ["stacks", "optional-number"]],
+  remove_block: [["amount", "optional-number"]],
   transfer_random_debuff: [["stacks", "optional-number"]],
   gain_qi: [["element", "element"], ["amount", "number"]],
   draw_qi: [["amount", "number"]],
-  apply_lingering: [["lingeringId", "lingering"], ["stacks", "optional-number"]]
+  apply_lingering: [["lingeringId", "lingering"], ["stacks", "optional-number"]],
+  remove_lingering: [["lingeringId", "lingering"], ["stacks", "optional-number"]],
+  trigger_turn_effects: [["phase", "turn-phase"], ["statusId", "optional-status"]],
+  scaled_effect: [
+    ["effect", "scaled-effect"],
+    ["source", "scaled-source"],
+    ["metric", "scaled-metric"],
+    ["percent", "optional-number"],
+    ["multiplier", "optional-number"],
+    ["base", "optional-number"],
+    ["cap", "optional-number"]
+  ]
 };
+function scaledEffectFields(effect) {
+  const fields = [
+    ["effect", "scaled-effect"],
+    ["source", "scaled-source"],
+    ["metric", "scaled-metric"]
+  ];
+  const targetEffect = typeof effect.effect === "string" ? effect.effect.trim().toLowerCase() : "";
+  const metric = typeof effect.metric === "string" ? effect.metric.trim().toUpperCase() : "";
+  if (targetEffect === "apply_status" || targetEffect === "remove_status") fields.push(["statusId", "status"]);
+  if (targetEffect === "gain_qi") fields.push(["element", "element"]);
+  if (targetEffect === "apply_lingering" || targetEffect === "remove_lingering") fields.push(["lingeringId", "lingering"]);
+  if (metric === "ELEMENT_QI") fields.push(["metricElement", "element"]);
+  if (metric === "STATUS_STACKS") fields.push(["metricStatusId", "status"]);
+  if (metric === "LINGERING_STACKS") fields.push(["metricLingeringId", "lingering"]);
+  fields.push(
+    ["percent", "optional-number"],
+    ["multiplier", "optional-number"],
+    ["base", "optional-number"],
+    ["cap", "optional-number"]
+  );
+  if (CONSUMABLE_SCALED_METRICS.includes(metric) || effect.consumeMetric !== undefined) {
+    fields.push(["consumeMetric", "optional-boolean"]);
+  }
+  fields.push(["repeatMetric", "optional-scaled-metric"]);
+  if (typeof effect.repeatMetric === "string" && effect.repeatMetric.trim()) {
+    fields.push(["repeatMultiplier", "optional-number"]);
+  }
+  return fields;
+}
 
 let docRoot = { abilities: [] };
 let selectedIndex = 0;
@@ -212,13 +301,66 @@ function validateBonusConditions(group, location, errors) {
     const schema = BONUS_CONDITION_SCHEMAS[condition.type];
     for (const [key, kind] of schema.fields) {
       const val = condition[key];
-      if ((kind === "ability-id" || kind === "text") && (typeof val !== "string" || !val.trim())) {
+      if (condition.type === "ABILITY_ELEMENT_IS") {
+        const elemVal = val !== undefined ? val : condition.value;
+        if (typeof elemVal !== "string" || !ELEMENTS.includes(elemVal.trim().toLowerCase())) {
+          errors.push(`${where}.${key}: valid element is required`);
+        }
+        continue;
+      }
+      if (kind === "optional-positive-int" && (val === undefined || val === null)) continue;
+      if ((kind === "ability-id" || kind === "text" || kind === "status" || kind === "lingering") && (typeof val !== "string" || !val.trim())) {
         errors.push(`${where}.${key}: non-empty string is required`);
+      } else if (kind === "element" && (typeof val !== "string" || !ELEMENTS.includes(val.trim().toLowerCase()))) {
+        errors.push(`${where}.${key}: valid element is required`);
       } else if (kind === "number" && (typeof val !== "number" || !Number.isFinite(val))) {
         errors.push(`${where}.${key}: finite number is required`);
+      } else if ((kind === "positive-int" || kind === "optional-positive-int") && (!Number.isInteger(val) || val < 1)) {
+        errors.push(`${where}.${key}: integer >= 1 is required`);
+      } else if (kind === "percent" && (typeof val !== "number" || !Number.isFinite(val) || val < 0 || val > 100)) {
+        errors.push(`${where}.${key}: percent must be between 0 and 100`);
       }
     }
   });
+}
+
+function validateSpiritRunGrowth(runGrowth, location, errors) {
+  if (runGrowth === undefined || runGrowth === null) return;
+  if (!isObject(runGrowth)) {
+    errors.push(`${location}.runGrowth: must be an object`);
+    return;
+  }
+  if (runGrowth.mode === "GLOBAL") {
+    if (typeof runGrowth.category !== "string" || !SPIRIT_CATEGORIES.includes(runGrowth.category.trim().toLowerCase())) {
+      errors.push(`${location}.runGrowth.category: choose ${SPIRIT_CATEGORIES.join(", ")}`);
+    }
+    if (typeof runGrowth.trigger !== "string" || !SPIRIT_GLOBAL_TRIGGERS.includes(runGrowth.trigger)) {
+      errors.push(`${location}.runGrowth.trigger: choose ${SPIRIT_GLOBAL_TRIGGERS.join(", ")}`);
+    }
+    if (runGrowth.amount !== undefined && runGrowth.amount !== null && (!Number.isInteger(runGrowth.amount) || runGrowth.amount < 1)) {
+      errors.push(`${location}.runGrowth.amount: must be an integer >= 1`);
+    }
+  } else if (runGrowth.mode === "INDIVIDUAL_PERCENT") {
+    if (!Array.isArray(runGrowth.triggers) || !runGrowth.triggers.length) {
+      errors.push(`${location}.runGrowth.triggers: non-empty array is required`);
+      return;
+    }
+    runGrowth.triggers.forEach((t, i) => {
+      const tw = `${location}.runGrowth.triggers[${i}]`;
+      if (!isObject(t) || typeof t.event !== "string" || !SPIRIT_INDIVIDUAL_TRIGGERS.includes(t.event)) {
+        errors.push(`${tw}.event: choose ${SPIRIT_INDIVIDUAL_TRIGGERS.join(", ")}`);
+        return;
+      }
+      if (typeof t.percentBonus !== "number" || !Number.isFinite(t.percentBonus) || t.percentBonus <= 0) {
+        errors.push(`${tw}.percentBonus: must be a positive number`);
+      }
+      if (t.event === "ON_COMBAT_ENDED_ABOVE_HP_PERCENT" && (typeof t.threshold !== "number" || !Number.isFinite(t.threshold) || t.threshold <= 0 || t.threshold > 100)) {
+        errors.push(`${tw}.threshold: must be in (0, 100]`);
+      }
+    });
+  } else {
+    errors.push(`${location}.runGrowth.mode: choose GLOBAL or INDIVIDUAL_PERCENT`);
+  }
 }
 
 function validateHybridLingering(value, location, errors) {
@@ -310,10 +452,61 @@ function validateEffect(value, location, errors, opts = {}) {
   if (Object.prototype.hasOwnProperty.call(EFFECT_FIELDS, value.id)) {
     for (const [key, kind] of EFFECT_FIELDS[value.id]) {
       const param = value[key];
-      if (kind === "optional-number" && (param === undefined || param === null)) continue;
+      if ((kind === "optional-number" || kind === "optional-status" || kind === "optional-boolean" || kind === "optional-scaled-metric") && (param === undefined || param === null)) continue;
       if ((kind === "number" || kind === "optional-number") && (typeof param !== "number" || !Number.isFinite(param))) errors.push(`${location}.${key}: numeric parameter is required`);
-      if ((kind === "text" || kind === "lingering" || kind === "status") && (typeof param !== "string" || !param.trim())) errors.push(`${location}.${key}: non-empty string is required`);
+      if ((kind === "text" || kind === "lingering" || kind === "status" || kind === "optional-status" || kind === "scaled-effect" || kind === "scaled-source" || kind === "scaled-metric") && (typeof param !== "string" || !param.trim())) errors.push(`${location}.${key}: non-empty string is required`);
+      if (kind === "turn-phase" && (typeof param !== "string" || !TURN_PHASES.includes(param.trim().toUpperCase()))) errors.push(`${location}.${key}: choose ${TURN_PHASES.join(", ")}`);
       if (kind === "element" && (typeof param !== "string" || !ELEMENTS.includes(param.trim().toLowerCase()))) errors.push(`${location}.${key}: valid element is required`);
+    }
+  }
+  if (value.id === "scaled_effect") {
+    const scaledEffect = typeof value.effect === "string" ? value.effect.trim().toLowerCase() : "";
+    const scaledSource = typeof value.source === "string" ? value.source.trim().toUpperCase() : "";
+    const scaledMetric = typeof value.metric === "string" ? value.metric.trim().toUpperCase() : "";
+    if (scaledEffect && !SCALED_EFFECTS.includes(scaledEffect)) errors.push(`${location}.effect: choose ${SCALED_EFFECTS.join(", ")}`);
+    if (scaledSource && !SCALED_SOURCES.includes(scaledSource)) errors.push(`${location}.source: choose ${SCALED_SOURCES.join(", ")}`);
+    if (scaledMetric && !SCALED_METRICS.includes(scaledMetric)) errors.push(`${location}.metric: choose ${SCALED_METRICS.join(", ")}`);
+    if ((scaledEffect === "apply_status" || scaledEffect === "remove_status") && (typeof value.statusId !== "string" || !value.statusId.trim())) {
+      errors.push(`${location}.statusId: non-empty string is required for ${scaledEffect}`);
+    }
+    if (scaledEffect === "gain_qi" && (typeof value.element !== "string" || !ELEMENTS.includes(value.element.trim().toLowerCase()))) {
+      errors.push(`${location}.element: valid element is required for gain_qi`);
+    }
+    if ((scaledEffect === "apply_lingering" || scaledEffect === "remove_lingering") && (typeof value.lingeringId !== "string" || !value.lingeringId.trim())) {
+      errors.push(`${location}.lingeringId: non-empty string is required for ${scaledEffect}`);
+    }
+    if (scaledMetric === "ELEMENT_QI") {
+      const elem = typeof value.metricElement === "string" && value.metricElement.trim() ? value.metricElement : value.element;
+      if (typeof elem !== "string" || !ELEMENTS.includes(elem.trim().toLowerCase())) {
+        errors.push(`${location}.metricElement: valid element is required for ELEMENT_QI`);
+      }
+    }
+    if (scaledMetric === "STATUS_STACKS") {
+      const statusId = typeof value.metricStatusId === "string" && value.metricStatusId.trim() ? value.metricStatusId : value.statusId;
+      if (typeof statusId !== "string" || !statusId.trim()) {
+        errors.push(`${location}.metricStatusId: non-empty string is required for STATUS_STACKS`);
+      }
+    }
+    if (scaledMetric === "LINGERING_STACKS") {
+      const lingeringId = typeof value.metricLingeringId === "string" && value.metricLingeringId.trim() ? value.metricLingeringId : value.lingeringId;
+      if (typeof lingeringId !== "string" || !lingeringId.trim()) {
+        errors.push(`${location}.metricLingeringId: non-empty string is required for LINGERING_STACKS`);
+      }
+    }
+    if (value.consumeMetric !== undefined && value.consumeMetric !== null) {
+      if (typeof value.consumeMetric !== "boolean") {
+        errors.push(`${location}.consumeMetric: must be boolean`);
+      } else if (value.consumeMetric && !CONSUMABLE_SCALED_METRICS.includes(scaledMetric)) {
+        errors.push(`${location}.consumeMetric: metric ${scaledMetric || "(none)"} cannot be consumed`);
+      }
+    }
+    if (value.repeatMetric !== undefined && value.repeatMetric !== null) {
+      if (typeof value.repeatMetric !== "string" || !SCALED_METRICS.includes(value.repeatMetric.trim().toUpperCase())) {
+        errors.push(`${location}.repeatMetric: choose ${SCALED_METRICS.join(", ")}`);
+      }
+    }
+    if (value.repeatMultiplier !== undefined && value.repeatMultiplier !== null && (typeof value.repeatMultiplier !== "number" || !Number.isFinite(value.repeatMultiplier) || value.repeatMultiplier < 0)) {
+      errors.push(`${location}.repeatMultiplier: must be a non-negative number`);
     }
   }
 }
@@ -340,9 +533,17 @@ function validate() {
           (!Array.isArray(term.excludeElements) || term.excludeElements.some(e => !ELEMENTS.includes(String(e).toLowerCase())))) errors.push(`${where}: invalid excluded elements`);
     });
     if (ability.targetingRules != null && (!Array.isArray(ability.targetingRules) || ability.targetingRules.some(rule => !TARGETS.includes(rule)))) errors.push(`${loc}: invalid targeting rules`);
+    if (ability.use_conditions != null) {
+      if (!Array.isArray(ability.use_conditions) || ability.use_conditions.some(cond => !USE_CONDITIONS.includes(cond))) {
+        errors.push(`${loc}: invalid use_conditions`);
+      } else if (ability.type === "PASSIVE" && ability.use_conditions.length) {
+        errors.push(`${loc}: passive abilities cannot have use_conditions`);
+      }
+    }
     if (ability.bonusEffects !== undefined) {
       errors.push(`${loc}: top-level bonusEffects is no longer supported; use per-effect bonusConditions`);
     }
+    validateSpiritRunGrowth(ability.runGrowth, loc, errors);
     if (!ability.effects.length) errors.push(`${loc}.effects: at least one effect is required`);
     const drafts = draftsFor(ability.effects);
     ability.effects.forEach((effect, i) => {
@@ -362,17 +563,81 @@ function refreshPreview() {
     : `<div class="validation-ok">Valid structure. Effect IDs must be registered in the engine.</div>`;
 }
 
+let draggedAbilityIndex = null;
+
+function moveAbility(fromIndex, toIndex) {
+  const list = docRoot.abilities;
+  if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex) ||
+      fromIndex < 0 || fromIndex >= list.length ||
+      toIndex < 0 || toIndex >= list.length ||
+      fromIndex === toIndex) {
+    return false;
+  }
+  const [moved] = list.splice(fromIndex, 1);
+  list.splice(toIndex, 0, moved);
+  if (selectedIndex === fromIndex) {
+    selectedIndex = toIndex;
+  } else if (fromIndex < selectedIndex && toIndex >= selectedIndex) {
+    selectedIndex--;
+  } else if (fromIndex > selectedIndex && toIndex <= selectedIndex) {
+    selectedIndex++;
+  }
+  changed();
+  renderMain();
+  return true;
+}
+
+function sortAbilitiesById() {
+  if (docRoot.abilities.length < 2) return false;
+  const current = docRoot.abilities[selectedIndex] || null;
+  docRoot.abilities.sort((a, b) => String(a.id ?? "").localeCompare(String(b.id ?? "")));
+  if (current) {
+    const idx = docRoot.abilities.indexOf(current);
+    if (idx >= 0) selectedIndex = idx;
+  }
+  changed();
+  renderMain();
+  return true;
+}
+
 function renderSidebar() {
   const filter = $("searchInput").value.trim().toLowerCase();
   const list = $("abilityList");
   list.innerHTML = "";
+  const total = docRoot.abilities.length;
   docRoot.abilities.forEach((ability, index) => {
     if (!`${ability.id} ${ability.name}`.toLowerCase().includes(filter)) return;
-    const button = document.createElement("button");
-    button.className = "ability-item" + (index === selectedIndex ? " active" : "");
-    button.innerHTML = `<strong>${escapeHtml(ability.name || "(unnamed)")}</strong><div class="meta">${escapeHtml(ability.id || "(no id)")} &middot; ${escapeHtml(ability.type || "unknown")}</div>`;
-    button.onclick = () => { selectedIndex = index; renderAll(); };
-    list.appendChild(button);
+    const row = document.createElement("div");
+    row.className = "ability-row" + (index === selectedIndex ? " active" : "");
+    row.draggable = true;
+    const labelName = ability.name || ability.id || `Ability ${index + 1}`;
+    row.innerHTML = `<button type="button" class="ability-item"><strong>${escapeHtml(ability.name || "(unnamed)")}</strong><div class="meta">${escapeHtml(ability.id || "(no id)")} &middot; ${escapeHtml(ability.type || "unknown")}</div></button>
+      <div class="ability-move">
+        <button type="button" class="small move-up" aria-label="Move ${escapeHtml(labelName)} up" title="Move up" ${index === 0 ? "disabled" : ""}>&#9650;</button>
+        <button type="button" class="small move-down" aria-label="Move ${escapeHtml(labelName)} down" title="Move down" ${index === total - 1 ? "disabled" : ""}>&#9660;</button>
+      </div>`;
+    row.querySelector(".ability-item").onclick = () => { selectedIndex = index; renderAll(); };
+    row.querySelector(".move-up").onclick = () => moveAbility(index, index - 1);
+    row.querySelector(".move-down").onclick = () => moveAbility(index, index + 1);
+    row.ondragstart = e => {
+      draggedAbilityIndex = index;
+      if (e && e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    };
+    row.ondragover = e => {
+      if (draggedAbilityIndex === null || draggedAbilityIndex === index) return;
+      if (e && e.preventDefault) e.preventDefault();
+      if (row.classList) row.classList.add("drag-over");
+    };
+    row.ondragleave = () => { if (row.classList) row.classList.remove("drag-over"); };
+    row.ondrop = e => {
+      if (e && e.preventDefault) e.preventDefault();
+      if (row.classList) row.classList.remove("drag-over");
+      const from = draggedAbilityIndex;
+      draggedAbilityIndex = null;
+      if (from !== null && from !== index) moveAbility(from, index);
+    };
+    row.ondragend = () => { draggedAbilityIndex = null; if (row.classList) row.classList.remove("drag-over"); };
+    list.appendChild(row);
   });
 }
 
@@ -419,6 +684,61 @@ function renderCost(ability, main) {
   main.appendChild(card);
 }
 
+function renderSpiritGrowthEditor(ability, main) {
+  const card = document.createElement("section");
+  card.className = "card";
+  const rg = isObject(ability.runGrowth) ? ability.runGrowth : null;
+  const modeVal = rg ? (rg.mode || "NONE") : "NONE";
+  card.innerHTML = `<h2><span>Spirit Run Growth (Optional)</span></h2>
+    <div class="muted">Configure permanent per-run growth while this ability is equipped (GLOBAL category stacks or INDIVIDUAL_PERCENT card potency).</div>
+    <div class="field"><label>Growth mode</label><select class="spirit-mode" aria-label="Spirit growth mode">${options(["NONE", "GLOBAL", "INDIVIDUAL_PERCENT"], modeVal)}</select></div>
+    <div class="spirit-body"></div>`;
+  card.querySelector(".spirit-mode").onchange = e => {
+    const next = e.target.value;
+    if (next === "NONE") delete ability.runGrowth;
+    else if (next === "GLOBAL") ability.runGrowth = { mode: "GLOBAL", category: "sublimity", trigger: "ON_NODE_COMPLETED", amount: 1 };
+    else ability.runGrowth = { mode: "INDIVIDUAL_PERCENT", triggers: [{ event: "ON_COMBAT_COMPLETED", percentBonus: 8 }] };
+    changed(); renderMain();
+  };
+  const body = card.querySelector(".spirit-body");
+  if (rg && rg.mode === "GLOBAL") {
+    body.innerHTML = `<div class="grid-2">
+      <div class="field"><label>Category</label><select class="spirit-cat" aria-label="Spirit category">${options(SPIRIT_CATEGORIES, String(rg.category || "sublimity").toLowerCase())}</select></div>
+      <div class="field"><label>Trigger</label><select class="spirit-trig" aria-label="Spirit global trigger">${options(SPIRIT_GLOBAL_TRIGGERS, rg.trigger || "ON_NODE_COMPLETED")}</select></div>
+    </div>`;
+    body.querySelector(".spirit-cat").onchange = e => { rg.category = e.target.value; changed(); };
+    body.querySelector(".spirit-trig").onchange = e => { rg.trigger = e.target.value; changed(); };
+  } else if (rg && rg.mode === "INDIVIDUAL_PERCENT") {
+    if (!Array.isArray(rg.triggers)) rg.triggers = [];
+    body.innerHTML = `<div class="terms spirit-triggers"></div><button class="small add-spirit-trig">+ Add Growth Trigger</button>`;
+    const listEl = body.querySelector(".spirit-triggers");
+    rg.triggers.forEach((trig, idx) => {
+      const row = document.createElement("div");
+      row.className = "term row";
+      row.innerHTML = `<div class="field"><label>Event</label><select class="st-ev">${options(SPIRIT_INDIVIDUAL_TRIGGERS, trig.event || "ON_COMBAT_COMPLETED")}</select></div>
+        <div class="field"><label>% Bonus</label><input class="st-pct" type="number" step="any" value="${escapeHtml(trig.percentBonus ?? 5)}"></div>
+        ${trig.event === "ON_COMBAT_ENDED_ABOVE_HP_PERCENT" ? `<div class="field"><label>HP % Threshold</label><input class="st-thresh" type="number" step="any" value="${escapeHtml(trig.threshold ?? 80)}"></div>` : ""}
+        <button class="small danger st-rm">Remove</button>`;
+      row.querySelector(".st-ev").onchange = e => {
+        trig.event = e.target.value;
+        if (trig.event === "ON_COMBAT_ENDED_ABOVE_HP_PERCENT" && trig.threshold == null) trig.threshold = 80;
+        else if (trig.event !== "ON_COMBAT_ENDED_ABOVE_HP_PERCENT") delete trig.threshold;
+        changed(); renderMain();
+      };
+      row.querySelector(".st-pct").oninput = e => { trig.percentBonus = e.target.value === "" ? null : Number(e.target.value); changed(); };
+      const th = row.querySelector(".st-thresh");
+      if (th) th.oninput = e => { trig.threshold = e.target.value === "" ? null : Number(e.target.value); changed(); };
+      row.querySelector(".st-rm").onclick = () => { rg.triggers.splice(idx, 1); changed(); renderMain(); };
+      listEl.appendChild(row);
+    });
+    body.querySelector(".add-spirit-trig").onclick = () => {
+      rg.triggers.push({ event: "ON_COMBAT_COMPLETED", percentBonus: 5 });
+      changed(); renderMain();
+    };
+  }
+  main.appendChild(card);
+}
+
 function renderBonusConditionsEditor(effect, container, onSync) {
   const section = document.createElement("div");
   section.className = "term bonus-conditions-box";
@@ -445,18 +765,49 @@ function renderBonusConditionsEditor(effect, container, onSync) {
       `<option value="${escapeHtml(key)}"${key === condition.type ? " selected" : ""}>${escapeHtml(BONUS_CONDITION_SCHEMAS[key].label)}</option>`
     ).join("");
     row.innerHTML = `<div class="field"><label>Condition</label><select class="cond-type" aria-label="Bonus condition ${cIndex + 1} type">${typeOpts}</select></div>
-      ${schema.fields.map(([key, kind, labelText]) => `<div class="field"><label>${escapeHtml(labelText)}</label><input class="cond-field" data-cond-key="${escapeHtml(key)}" data-cond-kind="${escapeHtml(kind)}" aria-label="Bonus condition ${cIndex + 1} ${escapeHtml(key)}" ${kind === "ability-id" ? 'list="abilityIds"' : ""} ${kind === "number" ? 'type="number" step="any"' : ""} value="${escapeHtml(condition[key] ?? "")}"></div>`).join("")}
+      ${schema.fields.map(([key, kind, labelText]) => {
+        const curVal = condition[key] ?? (condition.type === "ABILITY_ELEMENT_IS" && key === "element" ? condition.value ?? "" : "");
+        const numericKind = kind === "number" || kind === "positive-int" || kind === "optional-positive-int" || kind === "percent";
+        const condListId = `cond-${kind}-${cIndex}`;
+        const fieldHtml = kind === "element"
+          ? `<select class="cond-field" data-cond-key="${escapeHtml(key)}" data-cond-kind="${escapeHtml(kind)}" aria-label="Bonus condition ${cIndex + 1} ${escapeHtml(key)}">${options(ELEMENTS, String(curVal || "metal").toLowerCase())}</select>`
+          : kind === "status" && STATUS_EFFECTS
+          ? `<input class="cond-field" data-cond-key="${escapeHtml(key)}" data-cond-kind="${escapeHtml(kind)}" aria-label="Bonus condition ${cIndex + 1} ${escapeHtml(key)}" list="${escapeHtml(condListId)}" value="${escapeHtml(curVal)}"><datalist id="${escapeHtml(condListId)}">${STATUS_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
+          : kind === "lingering" && LINGERING_EFFECTS
+          ? `<input class="cond-field" data-cond-key="${escapeHtml(key)}" data-cond-kind="${escapeHtml(kind)}" aria-label="Bonus condition ${cIndex + 1} ${escapeHtml(key)}" list="${escapeHtml(condListId)}" value="${escapeHtml(curVal)}"><datalist id="${escapeHtml(condListId)}">${LINGERING_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
+          : `<input class="cond-field" data-cond-key="${escapeHtml(key)}" data-cond-kind="${escapeHtml(kind)}" aria-label="Bonus condition ${cIndex + 1} ${escapeHtml(key)}" ${kind === "ability-id" ? 'list="abilityIds"' : ""} ${numericKind ? 'type="number" step="any"' : ""} value="${escapeHtml(curVal)}">`;
+        return `<div class="field"><label>${escapeHtml(labelText)}</label>${fieldHtml}</div>`;
+      }).join("")}
       <button class="small danger remove-cond" aria-label="Remove bonus condition ${cIndex + 1}">Remove</button>`;
     row.querySelector(".cond-type").onchange = e => {
-      condition.type = e.target.value;
+      const nextType = e.target.value;
+      Object.keys(condition).forEach(k => { if (k !== "type") delete condition[k]; });
+      condition.type = nextType;
+      if (nextType === "ABILITY_ELEMENT_IS") condition.element = "metal";
+      else if (nextType === "HEALED_THIS_TURN_AT_LEAST") condition.amount = 5;
+      else if (nextType === "TARGET_HAS_NEGATIVE_STATUS") condition.minTypes = 1;
+      else if (nextType === "SELF_HAS_STATUS" || nextType === "TARGET_HAS_STATUS") { condition.statusId = "poison"; condition.minStacks = 1; }
+      else if (nextType === "SELF_HAS_LINGERING") { condition.lingeringId = "ferocity"; condition.minStacks = 1; }
+      else if (nextType.includes("HP_PERCENT")) condition.percent = 50;
+      else if (nextType.startsWith("ID_")) condition.value = "";
       onSync(true);
     };
     const fieldInputs = row.querySelectorAll ? Array.from(row.querySelectorAll(".cond-field")) : [];
-    fieldInputs.forEach(input => input.oninput = e => {
+    const handleCondInput = (input, rawValue) => {
       const k = input.dataset.condKey;
       const kind = input.dataset.condKind;
-      condition[k] = kind === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value;
+      if (kind === "optional-positive-int" && rawValue === "") {
+        delete condition[k];
+      } else if (kind === "number" || kind === "positive-int" || kind === "optional-positive-int" || kind === "percent") {
+        condition[k] = rawValue === "" ? null : Number(rawValue);
+      } else {
+        condition[k] = rawValue;
+      }
       onSync();
+    };
+    fieldInputs.forEach(input => {
+      input.oninput = e => handleCondInput(input, e.target.value);
+      input.onchange = e => handleCondInput(input, e.target.value);
     });
     row.querySelector(".remove-cond").onclick = () => {
       conds.splice(cIndex, 1);
@@ -534,12 +885,17 @@ function renderEffects(list, title, main, opts = {}) {
     <div class="muted">${isHybridChild ? "Child immediate effects resolve in order when this hybrid lingering effect triggers (default target: SELF)." : "Effects resolve in order. Each effect uses the card's targets unless overridden. Add optional bonus conditions to any effect."}</div>
     <div class="effects"></div>
     <div class="row"><select class="preset" aria-label="Effect preset"><option value="">Custom effect</option>${presetKeys.map(id => `<option value="${id}">${id}</option>`).join("")}${LINGERING_EFFECTS ? `<optgroup label="Lingering effects">${LINGERING_EFFECTS.map(id => `<option value="lingering:${escapeHtml(id)}">${escapeHtml(id)}</option>`).join("")}</optgroup>` : ""}</select><button class="small add">+ Add Effect</button></div>`;
+  const effectsContainer = card.querySelector(".effects");
+  const presetSelect = card.querySelector(".preset");
+  const addButton = card.querySelector(".add");
   const drafts = draftsFor(list);
   list.forEach((effect, index) => {
     const box = document.createElement("div");
     box.className = "effect";
     const isHybrid = isObject(effect) && effect.id === "hybrid_lingering";
-    const fields = isObject(effect) && Object.prototype.hasOwnProperty.call(EFFECT_FIELDS, effect.id)
+    const fields = isObject(effect) && effect.id === "scaled_effect"
+      ? scaledEffectFields(effect)
+      : isObject(effect) && Object.prototype.hasOwnProperty.call(EFFECT_FIELDS, effect.id)
       ? EFFECT_FIELDS[effect.id]
       : isObject(effect) && LINGERING_EFFECTS && LINGERING_EFFECTS.includes(effect.id) ? [["stacks", "optional-number"]] : [];
     const targetValue = isObject(effect) && Object.prototype.hasOwnProperty.call(effect, "targeting")
@@ -558,16 +914,35 @@ function renderEffects(list, title, main, opts = {}) {
         const listId = `${kind}-${safeTitle}-${index}`;
         const control = kind === "lingering" && LINGERING_EFFECTS
           ? `<input data-param="${key}" aria-label="${escapeHtml(label)}" list="${escapeHtml(listId)}" value="${escapeHtml(current)}"><datalist id="${escapeHtml(listId)}">${LINGERING_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
-          : kind === "status" && STATUS_EFFECTS
+          : (kind === "status" || kind === "optional-status") && STATUS_EFFECTS
           ? `<input data-param="${key}" aria-label="${escapeHtml(label)}" list="${escapeHtml(listId)}" value="${escapeHtml(current)}"><datalist id="${escapeHtml(listId)}">${STATUS_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
           : kind === "element"
           ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(ELEMENTS, String(current).toLowerCase())}</select>`
+          : kind === "turn-phase"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(TURN_PHASES, String(current || "TURN_START").trim().toUpperCase())}</select>`
+          : kind === "scaled-effect"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(SCALED_EFFECTS, String(current).trim().toLowerCase())}</select>`
+          : kind === "scaled-source"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(SCALED_SOURCES, String(current).trim().toUpperCase())}</select>`
+          : kind === "scaled-metric"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(SCALED_METRICS, String(current).trim().toUpperCase())}</select>`
+          : kind === "optional-scaled-metric"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}"><option value=""${!current ? " selected" : ""}>(none)</option>${SCALED_METRICS.map(m => `<option value="${escapeHtml(m)}"${String(current).trim().toUpperCase() === m ? " selected" : ""}>${escapeHtml(m)}</option>`).join("")}</select>`
+          : kind === "optional-boolean"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}"><option value=""${!current ? " selected" : ""}>false</option><option value="true"${current === true ? " selected" : ""}>true</option></select>`
           : `<input data-param="${key}" aria-label="${escapeHtml(label)}" type="${kind.includes("number") ? "number" : "text"}" ${kind.includes("number") ? 'step="any"' : ""} value="${escapeHtml(current)}">`;
-        return `<div class="field"><label>${escapeHtml(key)}${kind === "optional-number" ? " (optional)" : ""}</label>${control}</div>`;
+        const isOptional = kind.startsWith("optional-");
+        return `<div class="field"><label>${escapeHtml(key)}${isOptional ? " (optional)" : ""}</label>${control}</div>`;
       }).join("")}</fieldset>
       <div class="extra-editors"></div>
       <details ${drafts[index].invalid ? "open" : ""}><summary>Invocation JSON</summary><textarea aria-label="${escapeHtml(title)} effect ${index + 1}" spellcheck="false"></textarea></details>`;
     const input = box.querySelector("textarea");
+    const paramFields = box.querySelector(".param-fields");
+    const targetControl = box.querySelector(".effect-target");
+    const paramControls = box.querySelectorAll("[data-param]");
+    const upButton = box.querySelector(".up");
+    const downButton = box.querySelector(".down");
+    const removeButton = box.querySelector(".remove");
     input.value = drafts[index].text;
     const syncEffect = (rerender = false) => {
       drafts[index].text = JSON.stringify(list[index], null, 2);
@@ -581,14 +956,13 @@ function renderEffects(list, title, main, opts = {}) {
       if (isHybrid) renderHybridLingeringEditor(effect, extra, syncEffect);
       if (allowBonusConditions) renderBonusConditionsEditor(effect, extra, syncEffect);
     }
-    box.querySelector(".param-fields").disabled = drafts[index].invalid;
-    const targetControl = box.querySelector(".effect-target");
+    paramFields.disabled = drafts[index].invalid;
     targetControl.disabled = drafts[index].invalid || (typeof effect !== "string" && !isObject(effect));
     input.oninput = () => {
       drafts[index].text = input.value;
       try { list[index] = JSON.parse(input.value); drafts[index].invalid = false; }
       catch { drafts[index].invalid = true; }
-      box.querySelector(".param-fields").disabled = true;
+      paramFields.disabled = true;
       targetControl.disabled = true;
       if (onChildChange) onChildChange(false); else changed();
     };
@@ -599,29 +973,42 @@ function renderEffects(list, title, main, opts = {}) {
       else delete list[index].targeting;
       syncEffect(true);
     };
-    box.querySelectorAll("[data-param]").forEach(control => control.oninput = () => {
-      const key = control.dataset.param;
-      const kind = fields.find(field => field[0] === key)[1];
-      if (kind === "optional-number" && control.value === "") delete list[index][key];
-      else if (kind.includes("number")) list[index][key] = control.value === "" ? null : Number(control.value);
-      else list[index][key] = control.value;
-      syncEffect(false);
+    paramControls.forEach(control => {
+      const updateParam = () => {
+        const key = control.dataset.param;
+        const kind = fields.find(field => field[0] === key)[1];
+        if ((kind === "optional-number" || kind === "optional-status" || kind === "optional-scaled-metric") && control.value === "") {
+          delete list[index][key];
+          if (key === "repeatMetric") delete list[index].repeatMultiplier;
+        } else if (kind === "optional-boolean") {
+          if (control.value === "true") list[index][key] = true;
+          else delete list[index][key];
+        } else if (kind.includes("number")) {
+          list[index][key] = control.value === "" ? null : Number(control.value);
+        } else {
+          list[index][key] = control.value;
+        }
+        const rerender = list[index]?.id === "scaled_effect" && (key === "effect" || key === "metric" || key === "repeatMetric");
+        syncEffect(rerender);
+      };
+      control.oninput = updateParam;
+      control.onchange = updateParam;
     });
     function move(to) {
       [list[index], list[to]] = [list[to], list[index]];
       [drafts[index], drafts[to]] = [drafts[to], drafts[index]];
       if (onChildChange) onChildChange(true); else { changed(); renderMain(); }
     }
-    box.querySelector(".up").onclick = () => move(index - 1);
-    box.querySelector(".down").onclick = () => move(index + 1);
-    box.querySelector(".remove").onclick = () => {
+    upButton.onclick = () => move(index - 1);
+    downButton.onclick = () => move(index + 1);
+    removeButton.onclick = () => {
       list.splice(index, 1); drafts.splice(index, 1);
       if (onChildChange) onChildChange(true); else { changed(); renderMain(); }
     };
-    card.querySelector(".effects").appendChild(box);
+    effectsContainer.appendChild(box);
   });
-  card.querySelector(".add").onclick = () => {
-    const preset = card.querySelector(".preset").value;
+  addButton.onclick = () => {
+    const preset = presetSelect.value;
     const value = preset.startsWith("lingering:")
       ? { id:preset.slice("lingering:".length), stacks:1 }
       : preset ? clone(PRESETS[preset]) : { id:"" };
@@ -696,6 +1083,18 @@ function renderMain() {
     changed();
   });
   main.appendChild(targets);
+  const useCondsCard = document.createElement("section");
+  useCondsCard.className = "card";
+  const activeUseConds = Array.isArray(ability.use_conditions) ? ability.use_conditions : [];
+  useCondsCard.innerHTML = `<h2>Use Conditions</h2><div class="muted">Optional activation limits for ACTIVE abilities (e.g. once per turn, once per combat, or first action only). Passive abilities must leave these unchecked.</div><div class="checks">${USE_CONDITIONS.map(cond => `<label><input type="checkbox" value="${cond}" ${activeUseConds.includes(cond) ? "checked" : ""}>${cond}</label>`).join("")}</div>`;
+  useCondsCard.querySelectorAll("input").forEach(input => input.onchange = () => {
+    const selected = Array.from(useCondsCard.querySelectorAll("input:checked"), el => el.value);
+    if (selected.length) ability.use_conditions = selected;
+    else delete ability.use_conditions;
+    changed();
+  });
+  main.appendChild(useCondsCard);
+  renderSpiritGrowthEditor(ability, main);
   const abilityIdList = document.createElement("datalist");
   abilityIdList.id = "abilityIds";
   abilityIdList.innerHTML = docRoot.abilities.filter(a => a.type === "ACTIVE").map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join("");
@@ -710,6 +1109,7 @@ function checkImport(parsed) {
   parsed.abilities.forEach((ability, i) => {
     if (!isObject(ability) || !Array.isArray(ability.cost) || !ability.cost.every(isObject) || !Array.isArray(ability.effects)) throw new Error(`abilities[${i}] must be an object with cost and effects arrays; cost terms must be objects.`);
     if (ability.targetingRules != null && !Array.isArray(ability.targetingRules)) throw new Error(`abilities[${i}].targetingRules must be an array.`);
+    if (ability.use_conditions != null && !Array.isArray(ability.use_conditions)) throw new Error(`abilities[${i}].use_conditions must be an array.`);
   });
 }
 
@@ -874,6 +1274,7 @@ $("btnDuplicate").onclick = () => {
   selectedIndex = docRoot.abilities.length - 1;
   changed(); renderMain();
 };
+$("btnSortAz").onclick = () => sortAbilitiesById();
 window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
 const localeEditor = window.KarmicLocaleEditor.create({
   prefix: "ability",

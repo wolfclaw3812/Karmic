@@ -2,6 +2,7 @@ package karmic.engine;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public final class EngineContracts {
@@ -73,12 +74,44 @@ public final class EngineContracts {
         ACTIVE, PASSIVE
     }
 
+    public enum UseCondition {
+        ONCE_PER_TURN("once_per_turn"),
+        ONCE_PER_COMBAT("once_per_combat"),
+        FIRST_ACTION_ONLY("first_action_only");
+
+        private final String jsonKey;
+
+        UseCondition(String jsonKey) {
+            this.jsonKey = jsonKey;
+        }
+
+        public String jsonKey() {
+            return jsonKey;
+        }
+
+        public static UseCondition fromJson(String raw) {
+            if (raw == null) {
+                return null;
+            }
+            for (UseCondition value : values()) {
+                if (value.jsonKey.equals(raw)) {
+                    return value;
+                }
+            }
+            return null;
+        }
+    }
+
     public enum StatusPolarity {
         POSITIVE, NEGATIVE
     }
 
     public enum NodeCategory {
-        COMBAT, BOUNTY, ENCOUNTER, RECOVERY
+        COMBAT, BOUNTY, ENCOUNTER, RECOVERY, BOSS;
+
+        public boolean isCombat() {
+            return this == COMBAT || this == BOSS;
+        }
     }
 
     public record Participant(
@@ -90,13 +123,95 @@ public final class EngineContracts {
         int maxHp
     ) {}
 
+    public record RunStartEffectInvocation(String effectId, Map<String, Object> params) {
+        public RunStartEffectInvocation {
+            if (effectId == null || effectId.isBlank()) {
+                throw new IllegalArgumentException("effectId must not be blank");
+            }
+            params = params == null ? Map.of() : Map.copyOf(params);
+        }
+
+        public RunStartEffectInvocation(String effectId) {
+            this(effectId, Map.of());
+        }
+
+        public static RunStartEffectInvocation of(String effectId) {
+            return new RunStartEffectInvocation(effectId);
+        }
+
+        public static RunStartEffectInvocation of(String effectId, Map<String, Object> params) {
+            return new RunStartEffectInvocation(effectId, params);
+        }
+    }
+
+    public enum TalentRarity {
+        COMMON("common"),
+        UNCOMMON("uncommon"),
+        RARE("rare"),
+        LEGENDARY("legendary");
+
+        private final String jsonKey;
+
+        TalentRarity(String jsonKey) {
+            this.jsonKey = jsonKey;
+        }
+
+        public String jsonKey() {
+            return jsonKey;
+        }
+
+        public static TalentRarity fromJson(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return null;
+            }
+            String normalized = raw.trim().toLowerCase(java.util.Locale.ROOT);
+            for (TalentRarity rarity : values()) {
+                if (rarity.jsonKey.equals(normalized)) {
+                    return rarity;
+                }
+            }
+            return null;
+        }
+    }
+
     public record Talent(
         String id,
         String name,
-        List<String> effectIds
+        TalentRarity rarity,
+        List<RunStartEffectInvocation> effects,
+        String descriptionOverride
     ) {
         public Talent {
-            effectIds = List.copyOf(effectIds);
+            rarity = rarity == null ? TalentRarity.COMMON : rarity;
+            effects = List.copyOf(effects);
+            descriptionOverride = descriptionOverride == null || descriptionOverride.isBlank()
+                ? null
+                : descriptionOverride.trim();
+        }
+
+        public Talent(
+            String id,
+            String name,
+            List<RunStartEffectInvocation> effects,
+            String descriptionOverride
+        ) {
+            this(id, name, TalentRarity.COMMON, effects, descriptionOverride);
+        }
+
+        public Talent(String id, String name, List<String> effectIds) {
+            this(
+                id,
+                name,
+                TalentRarity.COMMON,
+                effectIds == null
+                    ? List.of()
+                    : effectIds.stream().map(RunStartEffectInvocation::of).toList(),
+                null
+            );
+        }
+
+        public List<String> effectIds() {
+            return effects.stream().map(RunStartEffectInvocation::effectId).toList();
         }
     }
 
@@ -106,7 +221,32 @@ public final class EngineContracts {
         OR, AND
     }
 
-    public record ConditionEvaluationContext(String previousActiveAbilityId) {}
+    public interface CombatantConditionView {
+        int currentHp();
+
+        int maxHp();
+
+        int block();
+
+        int healthHealedThisTurn();
+
+        int statusStacks(String statusId);
+
+        int statusTypeCount(StatusPolarity polarity);
+
+        int lingeringStacks(String lingeringId);
+    }
+
+    public record ConditionEvaluationContext(
+        String previousActiveAbilityId,
+        Ability triggerOrActiveAbility,
+        CombatantConditionView self,
+        CombatantConditionView target
+    ) {
+        public ConditionEvaluationContext(String previousActiveAbilityId) {
+            this(previousActiveAbilityId, null, null, null);
+        }
+    }
 
     public interface BonusCondition {
         String type();
@@ -147,6 +287,160 @@ public final class EngineContracts {
         @Override
         public boolean evaluate(ConditionEvaluationContext context) {
             return context != null && matches(context.previousActiveAbilityId());
+        }
+    }
+
+    public record AbilityElementCondition(Element element) implements BonusCondition {
+        public AbilityElementCondition {
+            java.util.Objects.requireNonNull(element, "element must not be null");
+        }
+
+        @Override
+        public String type() {
+            return "ABILITY_ELEMENT_IS";
+        }
+
+        @Override
+        public boolean evaluate(ConditionEvaluationContext context) {
+            if (context == null || context.triggerOrActiveAbility() == null) {
+                return false;
+            }
+            for (QiCostTerm term : context.triggerOrActiveAbility().cost()) {
+                if (term instanceof QiCostTerm.ElementCost elemCost && elemCost.element() == element) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    public record HealedThisTurnCondition(int amount) implements BonusCondition {
+        public HealedThisTurnCondition {
+            if (amount < 1) {
+                throw new IllegalArgumentException("amount must be >= 1");
+            }
+        }
+
+        @Override
+        public String type() {
+            return "HEALED_THIS_TURN_AT_LEAST";
+        }
+
+        @Override
+        public boolean evaluate(ConditionEvaluationContext context) {
+            return context != null && context.self() != null && context.self().healthHealedThisTurn() >= amount;
+        }
+    }
+
+    public record TargetNegativeStatusTypesCondition(int minTypes) implements BonusCondition {
+        public TargetNegativeStatusTypesCondition {
+            if (minTypes < 1) {
+                throw new IllegalArgumentException("minTypes must be >= 1");
+            }
+        }
+
+        @Override
+        public String type() {
+            return "TARGET_HAS_NEGATIVE_STATUS";
+        }
+
+        @Override
+        public boolean evaluate(ConditionEvaluationContext context) {
+            return context != null
+                && context.target() != null
+                && context.target().statusTypeCount(StatusPolarity.NEGATIVE) >= minTypes;
+        }
+    }
+
+    public record ParticipantHasStatusCondition(boolean checkTarget, String statusId, int minStacks)
+        implements BonusCondition {
+        public ParticipantHasStatusCondition {
+            if (statusId == null || statusId.isBlank()) {
+                throw new IllegalArgumentException("statusId must not be blank");
+            }
+            if (minStacks < 1) {
+                throw new IllegalArgumentException("minStacks must be >= 1");
+            }
+        }
+
+        @Override
+        public String type() {
+            return checkTarget ? "TARGET_HAS_STATUS" : "SELF_HAS_STATUS";
+        }
+
+        @Override
+        public boolean evaluate(ConditionEvaluationContext context) {
+            if (context == null) {
+                return false;
+            }
+            CombatantConditionView view = checkTarget ? context.target() : context.self();
+            return view != null && view.statusStacks(statusId) >= minStacks;
+        }
+    }
+
+    public record SelfHasLingeringCondition(String lingeringId, int minStacks) implements BonusCondition {
+        public SelfHasLingeringCondition {
+            if (lingeringId == null || lingeringId.isBlank()) {
+                throw new IllegalArgumentException("lingeringId must not be blank");
+            }
+            if (minStacks < 1) {
+                throw new IllegalArgumentException("minStacks must be >= 1");
+            }
+        }
+
+        @Override
+        public String type() {
+            return "SELF_HAS_LINGERING";
+        }
+
+        @Override
+        public boolean evaluate(ConditionEvaluationContext context) {
+            return context != null && context.self() != null && context.self().lingeringStacks(lingeringId) >= minStacks;
+        }
+    }
+
+    public record SelfMoreBlockThanTargetCondition() implements BonusCondition {
+        @Override
+        public String type() {
+            return "SELF_HAS_MORE_BLOCK_THAN_TARGET";
+        }
+
+        @Override
+        public boolean evaluate(ConditionEvaluationContext context) {
+            return context != null
+                && context.self() != null
+                && context.target() != null
+                && context.self().block() > context.target().block();
+        }
+    }
+
+    public record ParticipantHpPercentCondition(boolean checkTarget, boolean above, double percent)
+        implements BonusCondition {
+        public ParticipantHpPercentCondition {
+            if (!Double.isFinite(percent) || percent < 0.0 || percent > 100.0) {
+                throw new IllegalArgumentException("percent must be finite and in [0, 100]");
+            }
+        }
+
+        @Override
+        public String type() {
+            if (checkTarget) {
+                return above ? "TARGET_HP_PERCENT_ABOVE" : "TARGET_HP_PERCENT_BELOW";
+            }
+            return above ? "SELF_HP_PERCENT_ABOVE" : "SELF_HP_PERCENT_BELOW";
+        }
+
+        @Override
+        public boolean evaluate(ConditionEvaluationContext context) {
+            if (context == null) {
+                return false;
+            }
+            CombatantConditionView view = checkTarget ? context.target() : context.self();
+            if (view == null || view.maxHp() <= 0) {
+                return false;
+            }
+            double currentPct = (100.0 * view.currentHp()) / view.maxHp();
+            return above ? currentPct > percent : currentPct < percent;
         }
     }
 
@@ -361,6 +655,91 @@ public final class EngineContracts {
         }
     }
 
+    public enum SpiritCategory {
+        SUBLIMITY, ADAMANCE, TRANSCENDANCE;
+
+        public static SpiritCategory fromJson(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return null;
+            }
+            for (SpiritCategory value : values()) {
+                if (value.name().equalsIgnoreCase(raw.trim())) {
+                    return value;
+                }
+            }
+            return null;
+        }
+    }
+
+    public enum SpiritGrowthMode {
+        GLOBAL, INDIVIDUAL_PERCENT
+    }
+
+    public enum SpiritGrowthEvent {
+        ON_NODE_COMPLETED,
+        ON_COMBAT_COMPLETED,
+        ON_FLOOR_COMPLETED,
+        ON_ENEMY_DEFEATED_BY_ABILITY,
+        ON_COMBAT_ENDED_ABOVE_HP_PERCENT
+    }
+
+    public record SpiritPercentTrigger(
+        SpiritGrowthEvent event,
+        double percentBonus,
+        Double threshold
+    ) {
+        public SpiritPercentTrigger {
+            java.util.Objects.requireNonNull(event, "event must not be null");
+            if (!Double.isFinite(percentBonus) || percentBonus <= 0.0) {
+                throw new IllegalArgumentException("percentBonus must be finite and > 0");
+            }
+            if (event == SpiritGrowthEvent.ON_COMBAT_ENDED_ABOVE_HP_PERCENT) {
+                if (threshold == null || !Double.isFinite(threshold) || threshold <= 0.0 || threshold > 100.0) {
+                    throw new IllegalArgumentException(
+                        "ON_COMBAT_ENDED_ABOVE_HP_PERCENT requires threshold in (0, 100]"
+                    );
+                }
+            }
+        }
+    }
+
+    public record SpiritGrowthSpec(
+        SpiritGrowthMode mode,
+        SpiritCategory category,
+        SpiritGrowthEvent trigger,
+        Integer amount,
+        List<SpiritPercentTrigger> triggers
+    ) {
+        public SpiritGrowthSpec {
+            java.util.Objects.requireNonNull(mode, "mode must not be null");
+            triggers = triggers == null ? List.of() : List.copyOf(triggers);
+            if (mode == SpiritGrowthMode.GLOBAL) {
+                java.util.Objects.requireNonNull(category, "GLOBAL runGrowth requires category");
+                java.util.Objects.requireNonNull(trigger, "GLOBAL runGrowth requires trigger");
+                if (trigger != SpiritGrowthEvent.ON_NODE_COMPLETED
+                    && trigger != SpiritGrowthEvent.ON_COMBAT_COMPLETED
+                    && trigger != SpiritGrowthEvent.ON_FLOOR_COMPLETED) {
+                    throw new IllegalArgumentException("GLOBAL runGrowth trigger must be a node, combat, or floor completion");
+                }
+                if (amount == null || amount < 1) {
+                    throw new IllegalArgumentException("GLOBAL runGrowth amount must be >= 1");
+                }
+            } else {
+                if (triggers.isEmpty()) {
+                    throw new IllegalArgumentException("INDIVIDUAL_PERCENT runGrowth requires non-empty triggers");
+                }
+            }
+        }
+
+        public static SpiritGrowthSpec global(SpiritCategory category, SpiritGrowthEvent trigger, int amount) {
+            return new SpiritGrowthSpec(SpiritGrowthMode.GLOBAL, category, trigger, amount, List.of());
+        }
+
+        public static SpiritGrowthSpec individualPercent(List<SpiritPercentTrigger> triggers) {
+            return new SpiritGrowthSpec(SpiritGrowthMode.INDIVIDUAL_PERCENT, null, null, null, triggers);
+        }
+    }
+
     public record Ability(
         String id,
         String name,
@@ -369,7 +748,9 @@ public final class EngineContracts {
         Set<TargetingRule> targetingRules,
         List<EffectInvocation> effects,
         String icon,
-        Integer realm
+        Integer realm,
+        Set<UseCondition> useConditions,
+        SpiritGrowthSpec runGrowth
     ) {
         public Ability {
             cost = cost == null ? List.of() : List.copyOf(cost);
@@ -377,12 +758,43 @@ public final class EngineContracts {
                 ? Set.of(TargetingRule.SELF)
                 : Set.copyOf(targetingRules);
             effects = effects == null ? List.of() : List.copyOf(effects);
+            useConditions = useConditions == null ? Set.of() : Set.copyOf(useConditions);
             if (icon != null && icon.isBlank()) {
                 throw new IllegalArgumentException("icon must not be blank when provided");
             }
             if (type == AbilityType.PASSIVE && effects.stream().anyMatch(EffectInvocation::hasBonusConditions)) {
                 throw new IllegalArgumentException("PASSIVE abilities cannot have top-level bonus conditions");
             }
+            if (type == AbilityType.PASSIVE && !useConditions.isEmpty()) {
+                throw new IllegalArgumentException("PASSIVE abilities cannot have use_conditions");
+            }
+        }
+
+        public Ability(
+            String id,
+            String name,
+            AbilityType type,
+            List<QiCostTerm> cost,
+            Set<TargetingRule> targetingRules,
+            List<EffectInvocation> effects,
+            String icon,
+            Integer realm,
+            Set<UseCondition> useConditions
+        ) {
+            this(id, name, type, cost, targetingRules, effects, icon, realm, useConditions, null);
+        }
+
+        public Ability(
+            String id,
+            String name,
+            AbilityType type,
+            List<QiCostTerm> cost,
+            Set<TargetingRule> targetingRules,
+            List<EffectInvocation> effects,
+            String icon,
+            Integer realm
+        ) {
+            this(id, name, type, cost, targetingRules, effects, icon, realm, Set.of());
         }
 
         public Ability(
@@ -394,7 +806,7 @@ public final class EngineContracts {
             List<EffectInvocation> effects,
             String icon
         ) {
-            this(id, name, type, cost, targetingRules, effects, icon, null);
+            this(id, name, type, cost, targetingRules, effects, icon, null, Set.of());
         }
 
         public Ability(
@@ -405,7 +817,7 @@ public final class EngineContracts {
             Set<TargetingRule> targetingRules,
             List<EffectInvocation> effects
         ) {
-            this(id, name, type, cost, targetingRules, effects, null, null);
+            this(id, name, type, cost, targetingRules, effects, null, null, Set.of());
         }
 
         public List<String> effectIds() {
@@ -461,6 +873,92 @@ public final class EngineContracts {
         }
     }
 
+    public enum NonAbilityRewardEffectType {
+        ADD_CULTIVATION("add_cultivation"),
+        INCREASE_MAX_HP("increase_max_hp"),
+        HEAL_HP("heal_hp"),
+        HEAL_HP_PERCENT("heal_hp_percent");
+
+        private final String jsonKey;
+
+        NonAbilityRewardEffectType(String jsonKey) {
+            this.jsonKey = jsonKey;
+        }
+
+        public String jsonKey() {
+            return jsonKey;
+        }
+
+        public static NonAbilityRewardEffectType fromJsonKey(String value) {
+            if (value == null) {
+                return null;
+            }
+            String normalized = value.trim().toLowerCase(java.util.Locale.ROOT);
+            for (NonAbilityRewardEffectType type : values()) {
+                if (type.jsonKey.equals(normalized) || type.name().equalsIgnoreCase(normalized)) {
+                    return type;
+                }
+            }
+            return null;
+        }
+    }
+
+    public record NonAbilityRewardEffect(
+        NonAbilityRewardEffectType type,
+        Integer amount,
+        Double fraction
+    ) {
+        public NonAbilityRewardEffect {
+            java.util.Objects.requireNonNull(type, "type must not be null");
+            if (type == NonAbilityRewardEffectType.HEAL_HP_PERCENT) {
+                if (fraction == null || !Double.isFinite(fraction) || fraction <= 0.0 || fraction > 1.0) {
+                    throw new IllegalArgumentException("heal_hp_percent requires finite fraction in (0, 1]");
+                }
+            } else {
+                if (amount == null || amount < 1) {
+                    throw new IllegalArgumentException(type.jsonKey() + " requires integer amount >= 1");
+                }
+            }
+        }
+
+        public static NonAbilityRewardEffect addCultivation(int amount) {
+            return new NonAbilityRewardEffect(NonAbilityRewardEffectType.ADD_CULTIVATION, amount, null);
+        }
+
+        public static NonAbilityRewardEffect increaseMaxHp(int amount) {
+            return new NonAbilityRewardEffect(NonAbilityRewardEffectType.INCREASE_MAX_HP, amount, null);
+        }
+
+        public static NonAbilityRewardEffect healHp(int amount) {
+            return new NonAbilityRewardEffect(NonAbilityRewardEffectType.HEAL_HP, amount, null);
+        }
+
+        public static NonAbilityRewardEffect healHpPercent(double fraction) {
+            return new NonAbilityRewardEffect(NonAbilityRewardEffectType.HEAL_HP_PERCENT, null, fraction);
+        }
+    }
+
+    public record NonAbilityReward(
+        String id,
+        String name,
+        String description,
+        List<NonAbilityRewardEffect> effects
+    ) {
+        public NonAbilityReward {
+            if (id == null || id.isBlank()) {
+                throw new IllegalArgumentException("id must not be blank");
+            }
+            if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("name must not be blank");
+            }
+            description = description == null ? "" : description;
+            effects = effects == null ? List.of() : List.copyOf(effects);
+            if (effects.isEmpty()) {
+                throw new IllegalArgumentException("non-ability reward must have at least one effect");
+            }
+        }
+    }
+
     public record Realm(int level, int activeSlots, int passiveSlots) {}
 
     public interface EffectDefinition {
@@ -475,7 +973,11 @@ public final class EngineContracts {
 
     public interface StatusEffectDefinition extends EffectDefinition {}
 
-    public interface RunStartEffectDefinition extends EffectDefinition {}
+    public interface RunStartEffectDefinition extends EffectDefinition {
+        default String validateParams(Map<String, Object> params) {
+            return null;
+        }
+    }
 
     public interface UpgradeAndModifierDefinition extends EffectDefinition {}
 }

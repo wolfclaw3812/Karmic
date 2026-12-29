@@ -3,8 +3,10 @@ package karmic.combat;
 import karmic.combat.EnemyEncounterModels.CombatSide;
 import karmic.engine.EngineContracts.Ability;
 import karmic.engine.EngineContracts.AbilityType;
+import karmic.engine.EngineContracts.CombatantConditionView;
 import karmic.engine.EngineContracts.Element;
 import karmic.engine.EngineContracts.HybridLingeringDefinition;
+import karmic.engine.EngineContracts.SpiritCategory;
 import karmic.engine.EngineContracts.StatusPolarity;
 
 import java.util.ArrayList;
@@ -19,7 +21,7 @@ import java.util.Objects;
  * Mutable combat state for a single participant (player, ally, or enemy).
  * Keeps combat {@code slot} separate from runtime {@code entityId}.
  */
-public final class CombatParticipant {
+public final class CombatParticipant implements CombatantConditionView {
     private final int entityId;
     private final int slot;
     private final CombatSide side;
@@ -33,6 +35,8 @@ public final class CombatParticipant {
     private double speed;
     private double accumulatedSpeed;
     private final EnumMap<Element, Integer> spiritRoots = new EnumMap<>(Element.class);
+    private final EnumMap<SpiritCategory, Integer> spiritStacks = new EnumMap<>(SpiritCategory.class);
+    private final Map<String, Double> abilityPotencyBonusPercent = new HashMap<>();
     private final int baseQiDrawCount;
     private final QiPool qiPool;
 
@@ -47,6 +51,12 @@ public final class CombatParticipant {
     private final Map<String, Integer> abilityUsesThisTurn = new HashMap<>();
     private final Map<String, Integer> abilityUsesThisCombat = new HashMap<>();
     private int actionsTakenThisTurn;
+    private int healthHealedThisTurn;
+    private int healthHealedThisCombat;
+    private int damageDealtThisTurn;
+    private int damageDealtThisCombat;
+    private int attacksMadeThisTurn;
+    private int attacksMadeThisCombat;
     private String previousActiveAbilityId;
 
     public CombatParticipant(
@@ -253,6 +263,18 @@ public final class CombatParticipant {
         spiritRoots.put(element, Math.max(0, Math.min(maxSpiritRoot, value)));
     }
 
+    public void setSpiritStacks(SpiritCategory category, int value) {
+        Objects.requireNonNull(category, "category must not be null");
+        if (value < 0) {
+            throw new IllegalArgumentException("spiritStacks must be >= 0");
+        }
+        if (value == 0) {
+            spiritStacks.remove(category);
+        } else {
+            spiritStacks.put(category, value);
+        }
+    }
+
     public void reorderAbilities(AbilityType type, int fromIndex, int toIndex) {
         Objects.requireNonNull(type, "type must not be null");
         List<Ability> list = type == AbilityType.ACTIVE ? activeAbilities : passiveAbilities;
@@ -301,9 +323,85 @@ public final class CombatParticipant {
         return List.copyOf(lingeringEffects);
     }
 
+    @Override
+    public int statusStacks(String statusId) {
+        if (statusId == null) {
+            return 0;
+        }
+        ActiveStatus active = statuses.get(statusId);
+        return active == null ? 0 : Math.max(0, active.stacks());
+    }
+
+    @Override
+    public int statusTypeCount(StatusPolarity polarity) {
+        if (polarity == null) {
+            return 0;
+        }
+        int count = 0;
+        for (ActiveStatus status : statuses.values()) {
+            if (status.polarity() == polarity && status.stacks() > 0) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Override
+    public int lingeringStacks(String lingeringId) {
+        if (lingeringId == null) {
+            return 0;
+        }
+        int sum = 0;
+        for (ActiveLingeringEffect effect : lingeringEffects) {
+            if (!effect.isExpired() && lingeringId.equals(effect.effectId()) && effect.stacks() > 0) {
+                sum += effect.stacks();
+            }
+        }
+        return sum;
+    }
+
+    public int spiritStacks(SpiritCategory category) {
+        return category == null ? 0 : spiritStacks.getOrDefault(category, 0);
+    }
+
+    public void setSpiritStacks(Map<SpiritCategory, Integer> values) {
+        spiritStacks.clear();
+        if (values != null) {
+            for (Map.Entry<SpiritCategory, Integer> entry : values.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue() > 0) {
+                    spiritStacks.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+    }
+
+    public double abilityPotencyBonusPercent(String abilityId) {
+        return abilityId == null ? 0.0 : abilityPotencyBonusPercent.getOrDefault(abilityId, 0.0);
+    }
+
+    public double abilityPotencyMultiplier(String abilityId) {
+        double pct = abilityPotencyBonusPercent(abilityId);
+        return pct > 0.0 ? (1.0 + pct / 100.0) : 1.0;
+    }
+
+    public void setAbilityPotencyBonusPercent(Map<String, Double> bonuses) {
+        abilityPotencyBonusPercent.clear();
+        if (bonuses != null) {
+            for (Map.Entry<String, Double> entry : bonuses.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && Double.isFinite(entry.getValue())
+                    && entry.getValue() > 0.0) {
+                    abilityPotencyBonusPercent.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+    }
+
     public void resetTurnUsage() {
         abilityUsesThisTurn.clear();
         actionsTakenThisTurn = 0;
+        healthHealedThisTurn = 0;
+        damageDealtThisTurn = 0;
+        attacksMadeThisTurn = 0;
     }
 
     public int abilityUsesThisTurn(String abilityId) {
@@ -316,6 +414,49 @@ public final class CombatParticipant {
 
     public int actionsTakenThisTurn() {
         return actionsTakenThisTurn;
+    }
+
+    public int healthHealedThisTurn() {
+        return healthHealedThisTurn;
+    }
+
+    public int healthHealedThisCombat() {
+        return healthHealedThisCombat;
+    }
+
+    public int damageDealtThisTurn() {
+        return damageDealtThisTurn;
+    }
+
+    public int damageDealtThisCombat() {
+        return damageDealtThisCombat;
+    }
+
+    public int attacksMadeThisTurn() {
+        return attacksMadeThisTurn;
+    }
+
+    public int attacksMadeThisCombat() {
+        return attacksMadeThisCombat;
+    }
+
+    void recordHealthHealed(int amount) {
+        if (amount > 0) {
+            healthHealedThisTurn += amount;
+            healthHealedThisCombat += amount;
+        }
+    }
+
+    void recordDamageDealt(int amount) {
+        if (amount > 0) {
+            damageDealtThisTurn += amount;
+            damageDealtThisCombat += amount;
+        }
+    }
+
+    void recordAttackMade() {
+        attacksMadeThisTurn++;
+        attacksMadeThisCombat++;
     }
 
     String previousActiveAbilityId() {

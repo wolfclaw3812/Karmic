@@ -1,0 +1,2301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karmic - Event Editor</title>
+<style>
+  :root {
+    --bg: #12151c;
+    --panel: #191e28;
+    --panel-2: #212836;
+    --panel-3: #151a24;
+    --border: #2e3748;
+    --text: #e6ebf5;
+    --muted: #93a1b8;
+    --accent: #6aa6ff;
+    --accent-2: #4f8cf0;
+    --danger: #e55c6c;
+    --ok: #4ec98f;
+    --warn: #f0b857;
+    --purple: #b892ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  h1 { font-size: 16px; margin: 0; letter-spacing: .3px; }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 11px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent-2); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--accent); }
+  button.danger { border-color: #6b2b34; color: #ff9da8; }
+  button.danger:hover { background: #4a1e25; border-color: var(--danger); }
+  button.small { padding: 3px 8px; font-size: 12px; }
+  input, select, textarea {
+    background: #10131a;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: 13px;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 54px; }
+  .row, .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .status-pill {
+    font-size: 12px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .status-pill.ok { color: var(--ok); border-color: #275843; }
+  .status-pill.warn { color: var(--warn); border-color: #634d22; }
+  .status-pill.err { color: #ff9da8; border-color: #6b2b34; }
+  .layout {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr) 370px;
+    flex: 1;
+    min-height: 0;
+  }
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar-section {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sidebar-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #cfe0ff;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .floor-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .floor-tab {
+    padding: 4px 6px;
+    font-size: 12px;
+    text-align: center;
+    border-radius: 5px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .floor-tab.active {
+    border-color: var(--accent);
+    background: #22304a;
+    color: #fff;
+    font-weight: 600;
+  }
+  .event-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .event-item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: var(--panel-2);
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .event-item:hover { border-color: var(--border); }
+  .event-item.active { border-color: var(--accent); background: #22304a; }
+  .event-item-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+  .event-item-name {
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .event-item-meta {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .main {
+    overflow-y: auto;
+    padding: 16px 20px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 14px;
+    color: #cfe0ff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .card h3 {
+    margin: 0;
+    font-size: 13px;
+    color: #d9e6ff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .grid-3 { display: grid; grid-template-columns: 110px minmax(0, 1fr) 120px; gap: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field label, .muted { font-size: 12px; color: var(--muted); }
+  .subcard {
+    background: var(--panel-3);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .dialogue-row {
+    background: var(--panel-3);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .dialogue-top {
+    display: grid;
+    grid-template-columns: 165px 150px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: end;
+  }
+  .effect-row {
+    background: #121722;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .effect-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .effect-fields {
+    display: flex;
+    gap: 8px;
+    align-items: end;
+    flex-wrap: wrap;
+  }
+  .badge {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    white-space: nowrap;
+    display: inline-block;
+  }
+  .badge.combat { color: #ff9da8; border-color: #6b2b34; background: #2c171c; }
+  .badge.pool { color: var(--purple); border-color: #4f3a7a; background: #221a36; }
+  .badge.reward { color: var(--ok); border-color: #275843; background: #142b23; }
+  .badge.ability { color: #8ec5ff; border-color: #2d4f7c; background: #17253b; }
+  .badge.custom { color: var(--warn); border-color: #634d22; background: #2b2313; }
+  .flow-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 8px 10px;
+    background: var(--panel-3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .flow-step {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 11px;
+  }
+  .preview-pane {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .preview-header {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .validation-box {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    max-height: 210px;
+    overflow-y: auto;
+  }
+  .validation-ok { color: var(--ok); }
+  .validation-err { color: #ff9da8; margin: 2px 0; overflow-wrap: anywhere; }
+  .validation-warn { color: var(--warn); margin: 2px 0; overflow-wrap: anywhere; }
+  #jsonPreview {
+    flex: 1;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    resize: none;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 12px;
+    background: #0d1016;
+  }
+  .empty-state {
+    padding: 28px 18px;
+    text-align: center;
+    color: var(--muted);
+    background: var(--panel);
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+  }
+  .hidden { display: none; }
+  @media (max-width: 1180px) {
+    .layout { grid-template-columns: 240px minmax(0, 1fr); overflow: auto; }
+    .preview-pane { grid-column: 1 / -1; min-height: 320px; border-left: 0; border-top: 1px solid var(--border); }
+    body { overflow: auto; min-height: 100vh; height: auto; }
+    .layout { min-height: calc(100vh - 70px); }
+    .main, .sidebar { max-height: 76vh; }
+  }
+  @media (max-width: 760px) {
+    .layout { display: flex; flex-direction: column; }
+    .sidebar { max-height: 280px; }
+    .main { max-height: none; overflow: visible; padding: 12px; }
+    .grid-3, .grid-2, .dialogue-top { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Karmic Event Editor</h1>
+    <span id="fileStatus" class="status-pill warn">Loading floor pool...</span>
+    <span id="combatStatus" class="status-pill">combat pool: loading...</span>
+    <span id="rewardsStatus" class="status-pill">rewards: loading...</span>
+    <span id="enemiesStatus" class="status-pill">enemies: loading...</span>
+  </div>
+  <div class="toolbar">
+    <button id="btnOpenEvents">Open JSON</button>
+    <button id="btnReloadEvents">Reload</button>
+    <button id="btnSaveEvents" class="primary">Save JSON</button>
+    <button id="btnDownloadEvents">Download JSON</button>
+    <button id="btnCopyJson">Copy JSON</button>
+    <button id="btnOpenCombatPool">Load Combat Pool</button>
+    <button id="btnOpenRewards">Load rewards.json</button>
+    <button id="btnOpenAbilities">Load abilities.json</button>
+    <button id="btnOpenEnemies">Load enemies.json</button>
+    <input id="eventsFallback" type="file" accept=".json,application/json" class="hidden">
+    <input id="combatFallback" type="file" accept=".json,application/json" class="hidden">
+    <input id="rewardsFallback" type="file" accept=".json,application/json" class="hidden">
+    <input id="abilitiesFallback" type="file" accept=".json,application/json" class="hidden">
+    <input id="enemiesFallback" type="file" accept=".json,application/json" class="hidden">
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">
+        <span>Floor Event Pools</span>
+      </div>
+      <div id="currentPoolTag" class="muted">encounters_floor1.json</div>
+      <div id="floorTabs" class="floor-tabs"></div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-title">
+        <span>Events</span>
+        <button id="btnNewEvent" class="small primary">+ New Event</button>
+      </div>
+      <input id="searchInput" type="text" placeholder="Filter by ID or name..." aria-label="Filter events">
+    </div>
+    <div id="eventList" class="event-list"></div>
+  </aside>
+
+  <main class="main" id="mainPane"></main>
+
+  <section class="preview-pane">
+    <div class="preview-header">
+      <span>Live JSON &amp; Validation</span>
+      <span id="entryCountBadge" class="muted"></span>
+    </div>
+    <div id="validationBox" class="validation-box" aria-live="polite"></div>
+    <textarea id="jsonPreview" aria-label="JSON preview" readonly spellcheck="false"></textarea>
+  </section>
+</div>
+
+<datalist id="knownRewardIds"></datalist>
+<datalist id="knownEnemyIds"></datalist>
+<datalist id="knownCombatEncounterIds"></datalist>
+
+<script>
+"use strict";
+
+const FLOOR_NUMBERS = [1, 2, 3, 4, 5, 6, 7];
+const EVENT_POOL_FILES = FLOOR_NUMBERS.map(floor => ({
+  floor,
+  file: `encounters_floor${floor}.json`,
+  combatFile: `enemy_encounters_floor${floor}.json`,
+  label: `F${floor}`
+}));
+
+const COMBAT_POOL_OPTIONS = [
+  { value: "current_floor", label: "Current Floor Combat Pool (current_floor)" },
+  ...FLOOR_NUMBERS.map(floor => ({
+    value: `enemy_encounters_floor${floor}.json`,
+    label: `Floor ${floor} Combat Pool (enemy_encounters_floor${floor}.json)`
+  }))
+];
+
+const REWARD_QUALITIES = ["LOW", "MEDIUM", "HIGH", "EXCEPTIONAL"];
+
+const REWARD_POOL_FILES = (() => {
+  const list = [
+    { file: "pool_backup.csv", label: "Backup Pool (pool_backup.csv)" },
+    { file: "pool_basic_elemental.csv", label: "Basic Elemental (pool_basic_elemental.csv)" },
+    { file: "pool_basic_nonelemental.csv", label: "Basic Non-Elemental (pool_basic_nonelemental.csv)" }
+  ];
+  const tiers = ["low", "medium", "high", "exceptional"];
+  for (let realm = 1; realm <= 5; realm++) {
+    for (const tier of tiers) {
+      const cap = tier[0].toUpperCase() + tier.slice(1);
+      list.push({
+        file: `pool_realm${realm}_${tier}.csv`,
+        label: `Realm ${realm} - ${cap} (pool_realm${realm}_${tier}.csv)`
+      });
+    }
+  }
+  return list;
+})();
+
+const EFFECT_TYPES = {
+  START_ENEMY_ENCOUNTER: "start_enemy_encounter",
+  START_ENEMY_ENCOUNTER_POOL: "start_enemy_encounter_pool",
+  GRANT_REWARD: "grant_reward",
+  GRANT_REWARD_POOL: "grant_reward_pool"
+};
+
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function nextPositiveId(items) {
+  let maxId = 0;
+  for (const item of items) {
+    const num = Number(item && item.id);
+    if (Number.isInteger(num) && num > maxId) maxId = num;
+  }
+  return maxId + 1;
+}
+
+function createDialogueLine(speakerId = 0, speakerName = "", text = "") {
+  const line = { speakerID: speakerId, text };
+  if (speakerName) line.speakerName = speakerName;
+  return line;
+}
+
+function createEffectPreset(kind) {
+  switch (kind) {
+    case EFFECT_TYPES.START_ENEMY_ENCOUNTER:
+      return { id: EFFECT_TYPES.START_ENEMY_ENCOUNTER, enemyEncounterID: 1 };
+    case EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL:
+      return { id: EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL, pool: "current_floor" };
+    case EFFECT_TYPES.GRANT_REWARD:
+      return { id: EFFECT_TYPES.GRANT_REWARD, rewardID: "" };
+    case EFFECT_TYPES.GRANT_REWARD_POOL:
+      return { id: EFFECT_TYPES.GRANT_REWARD_POOL, realm: "current", quality: "MEDIUM", count: 3 };
+    case "grant_reward_pool_file":
+      return { id: EFFECT_TYPES.GRANT_REWARD_POOL, pool: "pool_realm1_low.csv", count: 3 };
+    case "custom_string":
+      return "custom_effect";
+    default:
+      return { id: "custom_effect" };
+  }
+}
+
+function createBlankOption(id = 1) {
+  return {
+    id,
+    label: `Option ${id}`,
+    effects: [],
+    outcomeDialogue: []
+  };
+}
+
+function createBlankEvent(id = 1) {
+  return {
+    id,
+    name: `Event ${id}`,
+    weight: 1,
+    preDialogue: [
+      createDialogueLine(null, "", "You encounter something unusual along the path.")
+    ],
+    decision: {
+      prompt: "What do you do?",
+      options: [
+        createBlankOption(1),
+        createBlankOption(2)
+      ]
+    },
+    postDialogue: []
+  };
+}
+
+function classifyEffect(effect) {
+  if (typeof effect === "string") return "custom_string";
+  if (!isObject(effect)) return "invalid";
+  if (effect.id === EFFECT_TYPES.START_ENEMY_ENCOUNTER) return EFFECT_TYPES.START_ENEMY_ENCOUNTER;
+  if (effect.id === EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL) return EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL;
+  if (effect.id === EFFECT_TYPES.GRANT_REWARD) return EFFECT_TYPES.GRANT_REWARD;
+  if (effect.id === EFFECT_TYPES.GRANT_REWARD_POOL) return EFFECT_TYPES.GRANT_REWARD_POOL;
+  return "custom_object";
+}
+
+function sanitizeDialogueLine(line) {
+  const out = {};
+  if (line.speakerID !== null && line.speakerID !== undefined && line.speakerID !== "") {
+    out.speakerID = Number(line.speakerID);
+  } else {
+    out.speakerID = null;
+  }
+  if (typeof line.speakerName === "string" && line.speakerName.trim() !== "") {
+    out.speakerName = line.speakerName;
+  }
+  out.text = typeof line.text === "string" ? line.text : String(line.text ?? "");
+  return out;
+}
+
+function sanitizeEffect(effect) {
+  if (typeof effect === "string") return effect;
+  if (!isObject(effect)) return effect;
+  const kind = classifyEffect(effect);
+  if (kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER) {
+    return {
+      id: EFFECT_TYPES.START_ENEMY_ENCOUNTER,
+      enemyEncounterID: Number(effect.enemyEncounterID)
+    };
+  }
+  if (kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL) {
+    return {
+      id: EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL,
+      pool: String(effect.pool ?? "")
+    };
+  }
+  if (kind === EFFECT_TYPES.GRANT_REWARD) {
+    return {
+      id: EFFECT_TYPES.GRANT_REWARD,
+      rewardID: String(effect.rewardID ?? "")
+    };
+  }
+  if (kind === EFFECT_TYPES.GRANT_REWARD_POOL) {
+    const out = { id: EFFECT_TYPES.GRANT_REWARD_POOL };
+    if (effect.pool !== undefined && effect.pool !== null && String(effect.pool).trim() !== "") {
+      out.pool = String(effect.pool);
+    } else {
+      out.realm = effect.realm === "current" || effect.realm === undefined || effect.realm === ""
+        ? "current"
+        : Number(effect.realm);
+      out.quality = String(effect.quality ?? "MEDIUM");
+    }
+    if (effect.count !== undefined && effect.count !== null && effect.count !== "") {
+      out.count = Number(effect.count);
+    }
+    return out;
+  }
+  return { ...effect };
+}
+
+function serializeEventPool(docRoot) {
+  const out = {};
+  for (const [key, value] of Object.entries(docRoot)) {
+    if (key !== "entries") out[key] = value;
+  }
+  out.entries = (Array.isArray(docRoot.entries) ? docRoot.entries : []).map(entry => {
+    const copy = {};
+    for (const [key, value] of Object.entries(entry)) {
+      if (!["id", "name", "weight", "preDialogue", "decision", "postDialogue"].includes(key)) {
+        copy[key] = value;
+      }
+    }
+    const decision = isObject(entry.decision) ? entry.decision : { prompt: "", options: [] };
+    const options = Array.isArray(decision.options) ? decision.options : [];
+    return {
+      id: Number(entry.id),
+      name: String(entry.name ?? ""),
+      weight: Number(entry.weight),
+      preDialogue: (Array.isArray(entry.preDialogue) ? entry.preDialogue : []).map(sanitizeDialogueLine),
+      decision: {
+        prompt: String(decision.prompt ?? ""),
+        options: options.map(opt => ({
+          id: Number(opt.id),
+          label: String(opt.label ?? ""),
+          effects: (Array.isArray(opt.effects) ? opt.effects : []).map(sanitizeEffect),
+          outcomeDialogue: (Array.isArray(opt.outcomeDialogue) ? opt.outcomeDialogue : []).map(sanitizeDialogueLine)
+        }))
+      },
+      postDialogue: (Array.isArray(entry.postDialogue) ? entry.postDialogue : []).map(sanitizeDialogueLine),
+      ...copy
+    };
+  });
+  return JSON.stringify(out, null, 2) + "\n";
+}
+
+function parseEventPoolDocument(parsed) {
+  if (!isObject(parsed) || !Array.isArray(parsed.entries)) {
+    throw new Error("Expected a JSON object with an 'entries' array.");
+  }
+  const normalizedEntries = parsed.entries.map(entry => {
+    if (!isObject(entry)) {
+      throw new Error("Each item in 'entries' must be a JSON object.");
+    }
+    const decision = isObject(entry.decision) ? entry.decision : { prompt: "", options: [] };
+    const options = Array.isArray(decision.options) ? decision.options : [];
+    return {
+      ...entry,
+      id: entry.id ?? 1,
+      name: typeof entry.name === "string" ? entry.name : "",
+      weight: entry.weight ?? 0,
+      preDialogue: Array.isArray(entry.preDialogue) ? entry.preDialogue.map(l => ({ ...l })) : [],
+      decision: {
+        prompt: typeof decision.prompt === "string" ? decision.prompt : "",
+        options: options.map(opt => ({
+          id: opt && opt.id !== undefined ? opt.id : 1,
+          label: opt && typeof opt.label === "string" ? opt.label : "",
+          effects: opt && Array.isArray(opt.effects)
+            ? opt.effects.map(ef => (isObject(ef) ? { ...ef } : ef))
+            : [],
+          outcomeDialogue: opt && Array.isArray(opt.outcomeDialogue)
+            ? opt.outcomeDialogue.map(l => ({ ...l }))
+            : []
+        }))
+      },
+      postDialogue: Array.isArray(entry.postDialogue) ? entry.postDialogue.map(l => ({ ...l })) : []
+    };
+  });
+  return { ...parsed, entries: normalizedEntries };
+}
+
+function validateDialogueArray(lines, prefix, catalogs, errors, warnings) {
+  if (!Array.isArray(lines)) {
+    errors.push(`${prefix} must be an array.`);
+    return;
+  }
+  const knownEnemies = catalogs.knownEnemies || new Map();
+  lines.forEach((line, idx) => {
+    const loc = `${prefix}[${idx}]`;
+    if (!isObject(line)) {
+      errors.push(`${loc}: dialogue entry must be an object.`);
+      return;
+    }
+    const spId = line.speakerID;
+    if (spId !== null && spId !== undefined && spId !== "") {
+      const num = Number(spId);
+      if (!Number.isInteger(num) || num < 0) {
+        errors.push(`${loc}: speakerID must be null or a non-negative integer.`);
+      } else if (num > 0 && knownEnemies.size > 0 && !knownEnemies.has(num)) {
+        warnings.push(`${loc}: speakerID ${num} is not in loaded enemies.json.`);
+      }
+    }
+    if (typeof line.text !== "string") {
+      errors.push(`${loc}: text must be a string.`);
+    } else if (line.text.trim() === "") {
+      warnings.push(`${loc}: dialogue text is empty.`);
+    }
+  });
+}
+
+function validateEventPool(docRoot, catalogs = {}) {
+  const errors = [];
+  const warnings = [];
+  const knownRewards = catalogs.knownRewards || new Map();
+  const knownAbilities = catalogs.knownAbilities || new Map();
+  const knownCombatEncounters = catalogs.knownCombatEncounters || new Map();
+  const hasRewardCatalogs = knownRewards.size > 0 || knownAbilities.size > 0;
+
+  if (!isObject(docRoot) || !Array.isArray(docRoot.entries)) {
+    errors.push("Document must be an object with an 'entries' array.");
+    return { errors, warnings };
+  }
+
+  const seenEntryIds = new Set();
+  let positiveWeightCount = 0;
+
+  docRoot.entries.forEach((entry, index) => {
+    const label = `Event #${index + 1}`;
+    if (!isObject(entry)) {
+      errors.push(`${label}: must be an object.`);
+      return;
+    }
+    const id = Number(entry.id);
+    if (!Number.isInteger(id) || id < 1) {
+      errors.push(`${label}: id must be a positive integer (>= 1).`);
+    } else if (seenEntryIds.has(id)) {
+      errors.push(`${label}: duplicate event id ${id}.`);
+    } else {
+      seenEntryIds.add(id);
+    }
+
+    const eventTag = Number.isInteger(id) && id >= 1 ? `Event ${id}` : label;
+    if (typeof entry.name !== "string" || entry.name.trim() === "") {
+      errors.push(`${eventTag}: name must not be blank.`);
+    }
+
+    const weight = Number(entry.weight);
+    if (!Number.isInteger(weight) || weight < 0) {
+      errors.push(`${eventTag}: weight must be a non-negative integer (>= 0).`);
+    } else if (weight > 0) {
+      positiveWeightCount++;
+    }
+
+    validateDialogueArray(entry.preDialogue, `${eventTag} preDialogue`, catalogs, errors, warnings);
+
+    const decision = entry.decision;
+    if (!isObject(decision)) {
+      errors.push(`${eventTag}: decision must be an object.`);
+    } else {
+      if (typeof decision.prompt !== "string" || decision.prompt.trim() === "") {
+        errors.push(`${eventTag}: decision.prompt must not be blank.`);
+      }
+      if (!Array.isArray(decision.options) || decision.options.length === 0) {
+        errors.push(`${eventTag}: decision.options must contain at least one option.`);
+      } else {
+        const seenOptIds = new Set();
+        decision.options.forEach((opt, optIdx) => {
+          const optLoc = `${eventTag} option[${optIdx}]`;
+          if (!isObject(opt)) {
+            errors.push(`${optLoc}: must be an object.`);
+            return;
+          }
+          const optId = Number(opt.id);
+          if (!Number.isInteger(optId) || optId < 1) {
+            errors.push(`${optLoc}: id must be a positive integer (>= 1).`);
+          } else if (seenOptIds.has(optId)) {
+            errors.push(`${optLoc}: duplicate option id ${optId}.`);
+          } else {
+            seenOptIds.add(optId);
+          }
+
+          if (typeof opt.label !== "string" || opt.label.trim() === "") {
+            errors.push(`${optLoc}: label must not be blank.`);
+          }
+
+          if (!Array.isArray(opt.effects)) {
+            errors.push(`${optLoc}: effects must be an array.`);
+          } else {
+            let specificCombatCount = 0;
+            let totalCombatTriggers = 0;
+            opt.effects.forEach((ef, efIdx) => {
+              const efLoc = `${optLoc} effects[${efIdx}]`;
+              if (typeof ef === "string") {
+                if (ef.trim() === "") {
+                  errors.push(`${efLoc}: effect ID must not be blank.`);
+                } else if (ef === EFFECT_TYPES.START_ENEMY_ENCOUNTER) {
+                  errors.push(`${efLoc}: start_enemy_encounter must be an object with enemyEncounterID.`);
+                } else if (Object.values(EFFECT_TYPES).includes(ef.trim())) {
+                  errors.push(`${efLoc}: ${ef.trim()} must be a parameterized effect object.`);
+                }
+                return;
+              }
+              if (!isObject(ef)) {
+                errors.push(`${efLoc}: effect must be a string or object.`);
+                return;
+              }
+              if (typeof ef.id !== "string" || ef.id.trim() === "") {
+                errors.push(`${efLoc}: effect object requires a non-blank id.`);
+                return;
+              }
+              if (ef.id === EFFECT_TYPES.START_ENEMY_ENCOUNTER) {
+                specificCombatCount++;
+                totalCombatTriggers++;
+                const encId = Number(ef.enemyEncounterID);
+                if (!Number.isInteger(encId) || encId < 1) {
+                  errors.push(`${efLoc}: start_enemy_encounter requires a positive integer enemyEncounterID.`);
+                } else if (knownCombatEncounters.size > 0 && !knownCombatEncounters.has(encId)) {
+                  warnings.push(`${efLoc}: enemyEncounterID ${encId} is not in the loaded combat encounter pool.`);
+                }
+              } else if (ef.id === EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL) {
+                totalCombatTriggers++;
+                if (typeof ef.pool !== "string" || ef.pool.trim() === "") {
+                  errors.push(`${efLoc}: start_enemy_encounter_pool requires a non-blank pool.`);
+                }
+              } else if (ef.id === EFFECT_TYPES.GRANT_REWARD) {
+                if (typeof ef.rewardID !== "string" || ef.rewardID.trim() === "") {
+                  errors.push(`${efLoc}: grant_reward requires a non-blank rewardID.`);
+                } else if (hasRewardCatalogs && !knownRewards.has(ef.rewardID) && !knownAbilities.has(ef.rewardID)) {
+                  warnings.push(`${efLoc}: rewardID "${ef.rewardID}" is not in loaded rewards.json or abilities.json.`);
+                }
+              } else if (ef.id === EFFECT_TYPES.GRANT_REWARD_POOL) {
+                const hasPoolFile = typeof ef.pool === "string" && ef.pool.trim() !== "";
+                if (!hasPoolFile) {
+                  if (!REWARD_QUALITIES.includes(ef.quality)) {
+                    errors.push(`${efLoc}: grant_reward_pool requires either a pool file or quality in ${REWARD_QUALITIES.join(", ")}.`);
+                  }
+                  if (ef.realm !== undefined && ef.realm !== "current") {
+                    const realmNum = Number(ef.realm);
+                    if (!Number.isInteger(realmNum) || realmNum < 1 || realmNum > 5) {
+                      errors.push(`${efLoc}: grant_reward_pool realm must be "current" or an integer 1..5.`);
+                    }
+                  }
+                }
+                if (ef.count !== undefined && ef.count !== null && ef.count !== "") {
+                  const countNum = Number(ef.count);
+                  if (!Number.isInteger(countNum) || countNum < 1) {
+                    errors.push(`${efLoc}: grant_reward_pool count must be a positive integer.`);
+                  }
+                }
+              } else if (ef.enemyEncounterID !== undefined && ef.enemyEncounterID !== null) {
+                const encId = Number(ef.enemyEncounterID);
+                if (!Number.isInteger(encId) || encId < 1) {
+                  errors.push(`${efLoc}: enemyEncounterID must be a positive integer when present.`);
+                }
+              }
+            });
+            if (specificCombatCount > 1) {
+              errors.push(`${optLoc}: may specify at most one start_enemy_encounter effect.`);
+            } else if (totalCombatTriggers > 1) {
+              errors.push(`${optLoc}: may specify at most one combat trigger effect.`);
+            }
+          }
+
+          validateDialogueArray(opt.outcomeDialogue, `${optLoc} outcomeDialogue`, catalogs, errors, warnings);
+        });
+      }
+    }
+
+    validateDialogueArray(entry.postDialogue, `${eventTag} postDialogue`, catalogs, errors, warnings);
+  });
+
+  if (docRoot.entries.length > 0 && positiveWeightCount === 0) {
+    warnings.push("All events in this floor pool have weight 0 (weighted random selection will return empty).");
+  }
+
+  return { errors, warnings };
+}
+
+function summarizeOptionEffects(effects) {
+  const badges = [];
+  if (!Array.isArray(effects)) return badges;
+  for (const ef of effects) {
+    const kind = classifyEffect(ef);
+    if (kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER) {
+      badges.push({ cls: "combat", text: `Combat #${ef.enemyEncounterID}` });
+    } else if (kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL) {
+      badges.push({ cls: "pool", text: `Combat Pool` });
+    } else if (kind === EFFECT_TYPES.GRANT_REWARD) {
+      badges.push({ cls: "reward", text: `Reward` });
+    } else if (kind === EFFECT_TYPES.GRANT_REWARD_POOL) {
+      badges.push({ cls: "ability", text: `Reward Pool` });
+    } else {
+      badges.push({ cls: "custom", text: typeof ef === "string" ? ef : (ef.id || "Custom") });
+    }
+  }
+  return badges;
+}
+
+// --- Application State & UI ---
+let currentFloor = 1;
+let currentPoolFile = EVENT_POOL_FILES[0].file;
+let docRoot = { entries: [] };
+let selectedIndex = 0;
+let dirty = false;
+let documentRevision = 0;
+let fileHandle = null;
+let eventSource = { url: `../data/pools/${EVENT_POOL_FILES[0].file}` };
+
+let knownRewards = new Map();
+let knownAbilities = new Map();
+let knownEnemies = new Map();
+let knownCombatEncounters = new Map();
+let combatPoolLabel = "enemy_encounters_floor1.json";
+
+const $ = id => document.getElementById(id);
+
+function setPill(id, text, kind = "") {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = "status-pill" + (kind ? ` ${kind}` : "");
+}
+
+function markDirty() {
+  dirty = true;
+  documentRevision++;
+  updateLiveOutputs();
+  renderEventList();
+}
+
+function getCatalogs() {
+  return { knownRewards, knownAbilities, knownEnemies, knownCombatEncounters };
+}
+
+function refreshCatalogDatalists() {
+  const rewardList = $("knownRewardIds");
+  rewardList.innerHTML = "";
+  for (const [id, name] of knownRewards.entries()) {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = `${id} — Reward: ${name}`;
+    rewardList.appendChild(opt);
+  }
+  for (const [id, name] of knownAbilities.entries()) {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = `${id} — Ability: ${name}`;
+    rewardList.appendChild(opt);
+  }
+
+  const enemyList = $("knownEnemyIds");
+  enemyList.innerHTML = "";
+  for (const [id, name] of knownEnemies.entries()) {
+    const opt = document.createElement("option");
+    opt.value = String(id);
+    opt.textContent = `${id} — ${name}`;
+    enemyList.appendChild(opt);
+  }
+
+  const combatList = $("knownCombatEncounterIds");
+  combatList.innerHTML = "";
+  for (const [id, info] of knownCombatEncounters.entries()) {
+    const opt = document.createElement("option");
+    opt.value = String(id);
+    opt.textContent = `${id} — ${info.name} (w:${info.weight}, spawns:${info.spawnCount})`;
+    combatList.appendChild(opt);
+  }
+}
+
+function updateRewardsStatusPill() {
+  const rCount = knownRewards.size;
+  const aCount = knownAbilities.size;
+  if (rCount === 0 && aCount === 0) {
+    setPill("rewardsStatus", "rewards/abilities: not loaded", "warn");
+  } else {
+    setPill("rewardsStatus", `rewards: ${rCount} · abilities: ${aCount}`, "ok");
+  }
+}
+
+function renderFloorTabs() {
+  const container = $("floorTabs");
+  container.innerHTML = "";
+  for (const item of EVENT_POOL_FILES) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "floor-tab" + (item.floor === currentFloor ? " active" : "");
+    btn.textContent = item.label;
+    btn.title = item.file;
+    btn.addEventListener("click", () => switchFloorPool(item.floor));
+    container.appendChild(btn);
+  }
+  $("currentPoolTag").textContent = currentPoolFile;
+}
+
+function renderEventList() {
+  const list = $("eventList");
+  list.innerHTML = "";
+  const query = ($("searchInput").value || "").trim().toLowerCase();
+  const entries = docRoot.entries || [];
+
+  entries.forEach((entry, idx) => {
+    const matches = !query
+      || String(entry.id).includes(query)
+      || String(entry.name || "").toLowerCase().includes(query);
+    if (!matches) return;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "event-item" + (idx === selectedIndex ? " active" : "");
+    btn.addEventListener("click", () => {
+      selectedIndex = idx;
+      renderAll();
+    });
+
+    const top = document.createElement("div");
+    top.className = "event-item-top";
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "event-item-name";
+    nameSpan.textContent = `#${entry.id} ${entry.name || "(unnamed)"}`;
+    const weightSpan = document.createElement("span");
+    weightSpan.className = "muted";
+    weightSpan.textContent = `w:${entry.weight}`;
+    top.append(nameSpan, weightSpan);
+
+    const meta = document.createElement("div");
+    meta.className = "event-item-meta";
+    const optCount = entry.decision && Array.isArray(entry.decision.options) ? entry.decision.options.length : 0;
+    const preCount = Array.isArray(entry.preDialogue) ? entry.preDialogue.length : 0;
+    const postCount = Array.isArray(entry.postDialogue) ? entry.postDialogue.length : 0;
+    const summaryText = document.createElement("span");
+    summaryText.textContent = `${optCount} opt · pre:${preCount} post:${postCount}`;
+    meta.appendChild(summaryText);
+
+    const seenTags = new Set();
+    if (entry.decision && Array.isArray(entry.decision.options)) {
+      for (const opt of entry.decision.options) {
+        for (const b of summarizeOptionEffects(opt.effects)) {
+          if (seenTags.has(b.cls)) continue;
+          seenTags.add(b.cls);
+          const badge = document.createElement("span");
+          badge.className = `badge ${b.cls}`;
+          badge.textContent = b.cls === "combat" ? "Combat"
+            : b.cls === "pool" ? "Combat Pool"
+            : b.cls === "reward" ? "Reward"
+            : b.cls === "ability" ? "Reward Pool"
+            : "Effect";
+          meta.appendChild(badge);
+        }
+      }
+    }
+
+    btn.append(top, meta);
+    list.appendChild(btn);
+  });
+
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "muted";
+    empty.style.padding = "8px";
+    empty.textContent = "No events in this floor pool yet. Click '+ New Event' to create one.";
+    list.appendChild(empty);
+  }
+}
+
+function buildDialogueSection(title, subtitle, lines, onChange) {
+  const card = document.createElement("section");
+  card.className = "card";
+
+  const h2 = document.createElement("h2");
+  const titleWrap = document.createElement("span");
+  titleWrap.textContent = `${title} (${lines.length})`;
+  const btnAdd = document.createElement("button");
+  btnAdd.type = "button";
+  btnAdd.className = "small primary";
+  btnAdd.textContent = "+ Add Line";
+  btnAdd.addEventListener("click", () => {
+    lines.push(createDialogueLine(0, "", ""));
+    onChange(true);
+  });
+  h2.append(titleWrap, btnAdd);
+  card.appendChild(h2);
+
+  if (subtitle) {
+    const sub = document.createElement("div");
+    sub.className = "muted";
+    sub.textContent = subtitle;
+    card.appendChild(sub);
+  }
+
+  if (lines.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "muted";
+    empty.textContent = "No dialogue lines. Click '+ Add Line' to add one.";
+    card.appendChild(empty);
+    return card;
+  }
+
+  lines.forEach((line, idx) => {
+    const row = document.createElement("div");
+    row.className = "dialogue-row";
+
+    const top = document.createElement("div");
+    top.className = "dialogue-top";
+
+    const speakerModeField = document.createElement("div");
+    speakerModeField.className = "field";
+    const speakerModeLabel = document.createElement("label");
+    speakerModeLabel.textContent = "Speaker Type";
+    const speakerModeSelect = document.createElement("select");
+    speakerModeSelect.innerHTML = `
+      <option value="narrator">Narrator (null)</option>
+      <option value="player">Player (0)</option>
+      <option value="character">Character / Enemy ID</option>
+    `;
+    const spVal = line.speakerID;
+    speakerModeSelect.value = (spVal === null || spVal === undefined || spVal === "")
+      ? "narrator"
+      : (Number(spVal) === 0 ? "player" : "character");
+    speakerModeField.append(speakerModeLabel, speakerModeSelect);
+
+    const speakerIdField = document.createElement("div");
+    speakerIdField.className = "field";
+    const speakerIdLabel = document.createElement("label");
+    speakerIdLabel.textContent = "speakerID";
+    const speakerIdInput = document.createElement("input");
+    speakerIdInput.type = "number";
+    speakerIdInput.min = "1";
+    speakerIdInput.step = "1";
+    speakerIdInput.setAttribute("list", "knownEnemyIds");
+    speakerIdInput.placeholder = "Enemy ID";
+    speakerIdInput.value = Number(spVal) > 0 ? String(spVal) : "";
+    speakerIdInput.disabled = speakerModeSelect.value !== "character";
+    speakerIdInput.addEventListener("input", e => {
+      line.speakerID = e.target.value === "" ? 1 : Number(e.target.value);
+      onChange(false);
+    });
+    speakerIdField.append(speakerIdLabel, speakerIdInput);
+
+    speakerModeSelect.addEventListener("change", () => {
+      if (speakerModeSelect.value === "narrator") {
+        line.speakerID = null;
+        speakerIdInput.value = "";
+        speakerIdInput.disabled = true;
+      } else if (speakerModeSelect.value === "player") {
+        line.speakerID = 0;
+        speakerIdInput.value = "";
+        speakerIdInput.disabled = true;
+      } else {
+        const firstEnemy = knownEnemies.size > 0 ? knownEnemies.keys().next().value : 1;
+        line.speakerID = Number(speakerIdInput.value) > 0 ? Number(speakerIdInput.value) : firstEnemy;
+        speakerIdInput.value = String(line.speakerID);
+        speakerIdInput.disabled = false;
+      }
+      onChange(false);
+    });
+
+    const speakerNameField = document.createElement("div");
+    speakerNameField.className = "field";
+    const speakerNameLabel = document.createElement("label");
+    speakerNameLabel.textContent = "speakerName (optional override)";
+    const speakerNameInput = document.createElement("input");
+    speakerNameInput.type = "text";
+    speakerNameInput.placeholder = "Default from speakerID";
+    speakerNameInput.value = line.speakerName || "";
+    speakerNameInput.addEventListener("input", e => {
+      if (e.target.value === "") delete line.speakerName;
+      else line.speakerName = e.target.value;
+      onChange(false);
+    });
+    speakerNameField.append(speakerNameLabel, speakerNameInput);
+
+    const actions = document.createElement("div");
+    actions.className = "row";
+    const btnUp = document.createElement("button");
+    btnUp.type = "button";
+    btnUp.className = "small";
+    btnUp.textContent = "↑";
+    btnUp.disabled = idx === 0;
+    btnUp.addEventListener("click", () => {
+      [lines[idx - 1], lines[idx]] = [lines[idx], lines[idx - 1]];
+      onChange(true);
+    });
+    const btnDown = document.createElement("button");
+    btnDown.type = "button";
+    btnDown.className = "small";
+    btnDown.textContent = "↓";
+    btnDown.disabled = idx === lines.length - 1;
+    btnDown.addEventListener("click", () => {
+      [lines[idx], lines[idx + 1]] = [lines[idx + 1], lines[idx]];
+      onChange(true);
+    });
+    const btnDel = document.createElement("button");
+    btnDel.type = "button";
+    btnDel.className = "small danger";
+    btnDel.textContent = "Del";
+    btnDel.addEventListener("click", () => {
+      lines.splice(idx, 1);
+      onChange(true);
+    });
+    actions.append(btnUp, btnDown, btnDel);
+
+    top.append(speakerModeField, speakerIdField, speakerNameField, actions);
+
+    const textField = document.createElement("div");
+    textField.className = "field";
+    const textLabel = document.createElement("label");
+    textLabel.textContent = `Line #${idx + 1} Text`;
+    const textArea = document.createElement("textarea");
+    textArea.value = line.text ?? "";
+    textArea.placeholder = "Dialogue text...";
+    textArea.addEventListener("input", e => {
+      line.text = e.target.value;
+      onChange(false);
+    });
+    textField.append(textLabel, textArea);
+
+    row.append(top, textField);
+    card.appendChild(row);
+  });
+
+  return card;
+}
+
+function buildEffectRow(effects, efIdx, onChange) {
+  const ef = effects[efIdx];
+  const kind = classifyEffect(ef);
+  const row = document.createElement("div");
+  row.className = "effect-row";
+
+  const top = document.createElement("div");
+  top.className = "effect-top";
+
+  const left = document.createElement("div");
+  left.className = "row";
+
+  const kindSelect = document.createElement("select");
+  kindSelect.innerHTML = `
+    <option value="${EFFECT_TYPES.START_ENEMY_ENCOUNTER}">Specific Combat Event</option>
+    <option value="${EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL}">Combat Event Pool</option>
+    <option value="${EFFECT_TYPES.GRANT_REWARD}">Specific Reward</option>
+    <option value="${EFFECT_TYPES.GRANT_REWARD_POOL}">Reward Pool</option>
+    <option value="custom_string">Custom Effect ID (string)</option>
+    <option value="custom_object">Custom Effect Object (JSON)</option>
+  `;
+  kindSelect.value = kind === "invalid" ? "custom_object" : kind;
+  kindSelect.addEventListener("change", () => {
+    effects[efIdx] = createEffectPreset(kindSelect.value);
+    onChange(true);
+  });
+
+  const badge = document.createElement("span");
+  badge.className = "badge " + (
+    kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER ? "combat"
+      : kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL ? "pool"
+      : kind === EFFECT_TYPES.GRANT_REWARD ? "reward"
+      : kind === EFFECT_TYPES.GRANT_REWARD_POOL ? "ability"
+      : "custom"
+  );
+  badge.textContent = kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER ? "start_enemy_encounter"
+    : kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL ? "start_enemy_encounter_pool"
+    : kind === EFFECT_TYPES.GRANT_REWARD ? "grant_reward"
+    : kind === EFFECT_TYPES.GRANT_REWARD_POOL ? "grant_reward_pool"
+    : "custom";
+
+  left.append(kindSelect, badge);
+
+  const btnDel = document.createElement("button");
+  btnDel.type = "button";
+  btnDel.className = "small danger";
+  btnDel.textContent = "Remove";
+  btnDel.addEventListener("click", () => {
+    effects.splice(efIdx, 1);
+    onChange(true);
+  });
+
+  top.append(left, btnDel);
+  row.appendChild(top);
+
+  const fields = document.createElement("div");
+  fields.className = "effect-fields";
+
+  if (kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER) {
+    const idField = document.createElement("div");
+    idField.className = "field";
+    const lbl = document.createElement("label");
+    lbl.textContent = "enemyEncounterID";
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.min = "1";
+    inp.step = "1";
+    inp.style.width = "120px";
+    inp.value = ef.enemyEncounterID ?? "";
+    inp.addEventListener("input", e => {
+      ef.enemyEncounterID = e.target.value === "" ? "" : Number(e.target.value);
+      onChange(false);
+    });
+    idField.append(lbl, inp);
+    fields.appendChild(idField);
+
+    if (knownCombatEncounters.size > 0) {
+      const pickField = document.createElement("div");
+      pickField.className = "field";
+      pickField.style.flex = "1";
+      const plbl = document.createElement("label");
+      plbl.textContent = `Pick from ${combatPoolLabel}`;
+      const psel = document.createElement("select");
+      const defaultOpt = document.createElement("option");
+      defaultOpt.value = "";
+      defaultOpt.textContent = "-- Select combat encounter --";
+      psel.appendChild(defaultOpt);
+      for (const [id, info] of knownCombatEncounters.entries()) {
+        const opt = document.createElement("option");
+        opt.value = String(id);
+        opt.textContent = `#${id} ${info.name} (weight ${info.weight}, ${info.spawnCount} spawn${info.spawnCount === 1 ? "" : "s"})`;
+        psel.appendChild(opt);
+      }
+      psel.value = knownCombatEncounters.has(Number(ef.enemyEncounterID)) ? String(ef.enemyEncounterID) : "";
+      psel.addEventListener("change", () => {
+        if (psel.value) {
+          ef.enemyEncounterID = Number(psel.value);
+          inp.value = psel.value;
+          onChange(false);
+        }
+      });
+      pickField.append(plbl, psel);
+      fields.appendChild(pickField);
+    }
+  } else if (kind === EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL) {
+    const poolField = document.createElement("div");
+    poolField.className = "field";
+    poolField.style.flex = "1";
+    const lbl = document.createElement("label");
+    lbl.textContent = "Combat Encounter Pool";
+    const sel = document.createElement("select");
+    for (const optDef of COMBAT_POOL_OPTIONS) {
+      const opt = document.createElement("option");
+      opt.value = optDef.value;
+      opt.textContent = optDef.label;
+      sel.appendChild(opt);
+    }
+    const currentPool = String(ef.pool ?? "current_floor");
+    if (!COMBAT_POOL_OPTIONS.some(o => o.value === currentPool)) {
+      const customOpt = document.createElement("option");
+      customOpt.value = currentPool;
+      customOpt.textContent = `Custom: ${currentPool}`;
+      sel.appendChild(customOpt);
+    }
+    sel.value = currentPool;
+    sel.addEventListener("change", () => {
+      ef.pool = sel.value;
+      onChange(false);
+    });
+    poolField.append(lbl, sel);
+    fields.appendChild(poolField);
+  } else if (kind === EFFECT_TYPES.GRANT_REWARD) {
+    const idField = document.createElement("div");
+    idField.className = "field";
+    idField.style.flex = "1";
+    const lbl = document.createElement("label");
+    lbl.textContent = "rewardID (from rewards.json or abilities.json)";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.setAttribute("list", "knownRewardIds");
+    inp.placeholder = "e.g. cultivation_small or sword_basic";
+    inp.value = ef.rewardID ?? "";
+    inp.addEventListener("input", e => {
+      ef.rewardID = e.target.value;
+      onChange(false);
+    });
+    idField.append(lbl, inp);
+    fields.appendChild(idField);
+
+    if (knownRewards.size > 0 || knownAbilities.size > 0) {
+      const pickField = document.createElement("div");
+      pickField.className = "field";
+      pickField.style.flex = "1";
+      const plbl = document.createElement("label");
+      plbl.textContent = "Quick Pick";
+      const psel = document.createElement("select");
+      psel.innerHTML = '<option value="">-- Select reward or ability --</option>';
+      for (const [id, name] of knownRewards.entries()) {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = `Reward: ${id} (${name})`;
+        psel.appendChild(opt);
+      }
+      for (const [id, name] of knownAbilities.entries()) {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = `Ability: ${id} (${name})`;
+        psel.appendChild(opt);
+      }
+      if (knownRewards.has(ef.rewardID) || knownAbilities.has(ef.rewardID)) {
+        psel.value = ef.rewardID;
+      }
+      psel.addEventListener("change", () => {
+        if (psel.value) {
+          ef.rewardID = psel.value;
+          inp.value = psel.value;
+          onChange(false);
+        }
+      });
+      pickField.append(plbl, psel);
+      fields.appendChild(pickField);
+    }
+  } else if (kind === EFFECT_TYPES.GRANT_REWARD_POOL) {
+    const isFileMode = typeof ef.pool === "string" && ef.pool.trim() !== "";
+    const modeField = document.createElement("div");
+    modeField.className = "field";
+    const modeLbl = document.createElement("label");
+    modeLbl.textContent = "Pool Selection";
+    const modeSel = document.createElement("select");
+    modeSel.innerHTML = `
+      <option value="realm_quality">By Realm &amp; Quality</option>
+      <option value="pool_file">Specific Pool CSV</option>
+    `;
+    modeSel.value = isFileMode ? "pool_file" : "realm_quality";
+    modeSel.addEventListener("change", () => {
+      const count = ef.count ?? 3;
+      if (modeSel.value === "pool_file") {
+        effects[efIdx] = { id: EFFECT_TYPES.GRANT_REWARD_POOL, pool: "pool_realm1_low.csv", count };
+      } else {
+        effects[efIdx] = { id: EFFECT_TYPES.GRANT_REWARD_POOL, realm: "current", quality: "MEDIUM", count };
+      }
+      onChange(true);
+    });
+    modeField.append(modeLbl, modeSel);
+    fields.appendChild(modeField);
+
+    if (isFileMode) {
+      const fileField = document.createElement("div");
+      fileField.className = "field";
+      fileField.style.flex = "1";
+      const flbl = document.createElement("label");
+      flbl.textContent = "Reward Pool CSV";
+      const fsel = document.createElement("select");
+      for (const p of REWARD_POOL_FILES) {
+        const opt = document.createElement("option");
+        opt.value = p.file;
+        opt.textContent = p.label;
+        fsel.appendChild(opt);
+      }
+      if (!REWARD_POOL_FILES.some(p => p.file === ef.pool)) {
+        const opt = document.createElement("option");
+        opt.value = ef.pool;
+        opt.textContent = `Custom: ${ef.pool}`;
+        fsel.appendChild(opt);
+      }
+      fsel.value = ef.pool;
+      fsel.addEventListener("change", () => {
+        ef.pool = fsel.value;
+        onChange(false);
+      });
+      fileField.append(flbl, fsel);
+      fields.appendChild(fileField);
+    } else {
+      const realmField = document.createElement("div");
+      realmField.className = "field";
+      const rlbl = document.createElement("label");
+      rlbl.textContent = "Realm";
+      const rsel = document.createElement("select");
+      rsel.innerHTML = `
+        <option value="current">Current Realm</option>
+        <option value="1">Realm 1</option>
+        <option value="2">Realm 2</option>
+        <option value="3">Realm 3</option>
+        <option value="4">Realm 4</option>
+        <option value="5">Realm 5</option>
+      `;
+      rsel.value = ef.realm === undefined || ef.realm === "" ? "current" : String(ef.realm);
+      rsel.addEventListener("change", () => {
+        ef.realm = rsel.value === "current" ? "current" : Number(rsel.value);
+        onChange(false);
+      });
+      realmField.append(rlbl, rsel);
+
+      const qualField = document.createElement("div");
+      qualField.className = "field";
+      const qlbl = document.createElement("label");
+      qlbl.textContent = "Quality Tier";
+      const qsel = document.createElement("select");
+      for (const q of REWARD_QUALITIES) {
+        const opt = document.createElement("option");
+        opt.value = q;
+        opt.textContent = q;
+        qsel.appendChild(opt);
+      }
+      qsel.value = REWARD_QUALITIES.includes(ef.quality) ? ef.quality : "MEDIUM";
+      qsel.addEventListener("change", () => {
+        ef.quality = qsel.value;
+        onChange(false);
+      });
+      qualField.append(qlbl, qsel);
+
+      fields.append(realmField, qualField);
+    }
+
+    const countField = document.createElement("div");
+    countField.className = "field";
+    const clbl = document.createElement("label");
+    clbl.textContent = "Choices";
+    const cinp = document.createElement("input");
+    cinp.type = "number";
+    cinp.min = "1";
+    cinp.max = "10";
+    cinp.step = "1";
+    cinp.style.width = "76px";
+    cinp.value = ef.count ?? 3;
+    cinp.addEventListener("input", e => {
+      ef.count = e.target.value === "" ? "" : Number(e.target.value);
+      onChange(false);
+    });
+    countField.append(clbl, cinp);
+    fields.appendChild(countField);
+  } else if (kind === "custom_string") {
+    const strField = document.createElement("div");
+    strField.className = "field";
+    strField.style.flex = "1";
+    const lbl = document.createElement("label");
+    lbl.textContent = "Effect ID";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.value = String(ef ?? "");
+    inp.addEventListener("input", e => {
+      effects[efIdx] = e.target.value;
+      onChange(false);
+    });
+    strField.append(lbl, inp);
+    fields.appendChild(strField);
+  } else {
+    const jsonField = document.createElement("div");
+    jsonField.className = "field";
+    jsonField.style.flex = "1";
+    const lbl = document.createElement("label");
+    lbl.textContent = "Custom Effect Object (JSON)";
+    const ta = document.createElement("textarea");
+    ta.style.fontFamily = 'Consolas, "Cascadia Code", monospace';
+    ta.value = JSON.stringify(ef, null, 2);
+    ta.addEventListener("change", () => {
+      try {
+        const parsed = JSON.parse(ta.value);
+        if (!isObject(parsed)) throw new Error("Must be a JSON object.");
+        effects[efIdx] = parsed;
+        onChange(true);
+      } catch (err) {
+        alert(`Invalid custom effect JSON: ${err.message}`);
+      }
+    });
+    jsonField.append(lbl, ta);
+    fields.appendChild(jsonField);
+  }
+
+  row.appendChild(fields);
+  return row;
+}
+
+function renderMainEditor() {
+  const main = $("mainPane");
+  main.innerHTML = "";
+  const entries = docRoot.entries || [];
+
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = `
+      <p><strong>${currentPoolFile}</strong> has no events yet.</p>
+      <p class="muted">Create an event to author pre-choice dialogue, a singular choice with combat/reward effects and outcome dialogue, and post-choice dialogue.</p>
+    `;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "primary";
+    btn.textContent = "+ Create First Event";
+    btn.addEventListener("click", addNewEvent);
+    empty.appendChild(btn);
+    main.appendChild(empty);
+    return;
+  }
+
+  if (selectedIndex < 0 || selectedIndex >= entries.length) {
+    selectedIndex = 0;
+  }
+  const entry = entries[selectedIndex];
+  if (!isObject(entry.decision)) {
+    entry.decision = { prompt: "", options: [] };
+  }
+  if (!Array.isArray(entry.decision.options)) {
+    entry.decision.options = [];
+  }
+
+  const onEventChange = rerender => {
+    dirty = true;
+    documentRevision++;
+    if (rerender) {
+      renderAll();
+    } else {
+      updateLiveOutputs();
+      renderEventList();
+    }
+  };
+
+  // Flow overview bar
+  const flow = document.createElement("div");
+  flow.className = "flow-bar";
+  flow.innerHTML = `
+    <span class="flow-step">1. Pre-Dialogue (${(entry.preDialogue || []).length})</span>
+    <span>→</span>
+    <span class="flow-step">2. Singular Choice (${entry.decision.options.length} option${entry.decision.options.length === 1 ? "" : "s"})</span>
+    <span>→</span>
+    <span class="flow-step">3. Outcome Dialogue &amp; Effects</span>
+    <span>→</span>
+    <span class="flow-step">4. Post-Dialogue (${(entry.postDialogue || []).length})</span>
+  `;
+  main.appendChild(flow);
+
+  // Event Details Card
+  const metaCard = document.createElement("section");
+  metaCard.className = "card";
+  const metaHeader = document.createElement("h2");
+  const metaTitle = document.createElement("span");
+  metaTitle.textContent = `Event Details (#${entry.id})`;
+  const metaBtns = document.createElement("div");
+  metaBtns.className = "row";
+
+  const btnDup = document.createElement("button");
+  btnDup.type = "button";
+  btnDup.className = "small";
+  btnDup.textContent = "Duplicate";
+  btnDup.addEventListener("click", () => {
+    const clone = JSON.parse(JSON.stringify(entry));
+    clone.id = nextPositiveId(entries);
+    clone.name = `${entry.name || "Event"} (Copy)`;
+    entries.splice(selectedIndex + 1, 0, clone);
+    selectedIndex++;
+    onEventChange(true);
+  });
+
+  const btnDel = document.createElement("button");
+  btnDel.type = "button";
+  btnDel.className = "small danger";
+  btnDel.textContent = "Delete Event";
+  btnDel.addEventListener("click", () => {
+    if (!confirm(`Delete event #${entry.id} "${entry.name}"?`)) return;
+    entries.splice(selectedIndex, 1);
+    if (selectedIndex >= entries.length) selectedIndex = Math.max(0, entries.length - 1);
+    onEventChange(true);
+  });
+  metaBtns.append(btnDup, btnDel);
+  metaHeader.append(metaTitle, metaBtns);
+  metaCard.appendChild(metaHeader);
+
+  const metaGrid = document.createElement("div");
+  metaGrid.className = "grid-3";
+
+  const idField = document.createElement("div");
+  idField.className = "field";
+  idField.innerHTML = "<label>Event ID (>= 1)</label>";
+  const idInput = document.createElement("input");
+  idInput.type = "number";
+  idInput.min = "1";
+  idInput.step = "1";
+  idInput.value = entry.id ?? "";
+  idInput.addEventListener("input", e => {
+    entry.id = e.target.value === "" ? "" : Number(e.target.value);
+    onEventChange(false);
+  });
+  idField.appendChild(idInput);
+
+  const nameField = document.createElement("div");
+  nameField.className = "field";
+  nameField.innerHTML = "<label>Event Name</label>";
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.value = entry.name ?? "";
+  nameInput.addEventListener("input", e => {
+    entry.name = e.target.value;
+    onEventChange(false);
+  });
+  nameField.appendChild(nameInput);
+
+  const weightField = document.createElement("div");
+  weightField.className = "field";
+  weightField.innerHTML = "<label>Weight (0 = disabled)</label>";
+  const weightInput = document.createElement("input");
+  weightInput.type = "number";
+  weightInput.min = "0";
+  weightInput.step = "1";
+  weightInput.value = entry.weight ?? 0;
+  weightInput.addEventListener("input", e => {
+    entry.weight = e.target.value === "" ? "" : Number(e.target.value);
+    onEventChange(false);
+  });
+  weightField.appendChild(weightInput);
+
+  metaGrid.append(idField, nameField, weightField);
+  metaCard.appendChild(metaGrid);
+  main.appendChild(metaCard);
+
+  // Pre-Choice Dialogue
+  if (!Array.isArray(entry.preDialogue)) entry.preDialogue = [];
+  main.appendChild(buildDialogueSection(
+    "Pre-Choice Dialogue",
+    "Lines shown before the singular choice prompt.",
+    entry.preDialogue,
+    onEventChange
+  ));
+
+  // Singular Choice (Decision) Card
+  const decCard = document.createElement("section");
+  decCard.className = "card";
+  const decHeader = document.createElement("h2");
+  const decTitle = document.createElement("span");
+  decTitle.textContent = `Singular Choice (${entry.decision.options.length} option${entry.decision.options.length === 1 ? "" : "s"})`;
+  const btnAddOpt = document.createElement("button");
+  btnAddOpt.type = "button";
+  btnAddOpt.className = "small primary";
+  btnAddOpt.textContent = "+ Add Choice Option";
+  btnAddOpt.addEventListener("click", () => {
+    entry.decision.options.push(createBlankOption(nextPositiveId(entry.decision.options)));
+    onEventChange(true);
+  });
+  decHeader.append(decTitle, btnAddOpt);
+  decCard.appendChild(decHeader);
+
+  const promptField = document.createElement("div");
+  promptField.className = "field";
+  promptField.innerHTML = "<label>Choice Prompt</label>";
+  const promptInput = document.createElement("input");
+  promptInput.type = "text";
+  promptInput.placeholder = "What do you do?";
+  promptInput.value = entry.decision.prompt ?? "";
+  promptInput.addEventListener("input", e => {
+    entry.decision.prompt = e.target.value;
+    onEventChange(false);
+  });
+  promptField.appendChild(promptInput);
+  decCard.appendChild(promptField);
+
+  entry.decision.options.forEach((opt, optIdx) => {
+    const optCard = document.createElement("div");
+    optCard.className = "subcard";
+
+    const optHeader = document.createElement("h3");
+    const optTitle = document.createElement("span");
+    optTitle.textContent = `Option #${opt.id}`;
+    const optActs = document.createElement("div");
+    optActs.className = "row";
+
+    const btnOptUp = document.createElement("button");
+    btnOptUp.type = "button";
+    btnOptUp.className = "small";
+    btnOptUp.textContent = "↑";
+    btnOptUp.disabled = optIdx === 0;
+    btnOptUp.addEventListener("click", () => {
+      [entry.decision.options[optIdx - 1], entry.decision.options[optIdx]] =
+        [entry.decision.options[optIdx], entry.decision.options[optIdx - 1]];
+      onEventChange(true);
+    });
+
+    const btnOptDown = document.createElement("button");
+    btnOptDown.type = "button";
+    btnOptDown.className = "small";
+    btnOptDown.textContent = "↓";
+    btnOptDown.disabled = optIdx === entry.decision.options.length - 1;
+    btnOptDown.addEventListener("click", () => {
+      [entry.decision.options[optIdx], entry.decision.options[optIdx + 1]] =
+        [entry.decision.options[optIdx + 1], entry.decision.options[optIdx]];
+      onEventChange(true);
+    });
+
+    const btnOptDel = document.createElement("button");
+    btnOptDel.type = "button";
+    btnOptDel.className = "small danger";
+    btnOptDel.textContent = "Delete Option";
+    btnOptDel.addEventListener("click", () => {
+      entry.decision.options.splice(optIdx, 1);
+      onEventChange(true);
+    });
+
+    optActs.append(btnOptUp, btnOptDown, btnOptDel);
+    optHeader.append(optTitle, optActs);
+    optCard.appendChild(optHeader);
+
+    const optMeta = document.createElement("div");
+    optMeta.className = "grid-2";
+    optMeta.style.gridTemplateColumns = "100px minmax(0, 1fr)";
+
+    const optIdField = document.createElement("div");
+    optIdField.className = "field";
+    optIdField.innerHTML = "<label>Option ID</label>";
+    const optIdInput = document.createElement("input");
+    optIdInput.type = "number";
+    optIdInput.min = "1";
+    optIdInput.step = "1";
+    optIdInput.value = opt.id ?? "";
+    optIdInput.addEventListener("input", e => {
+      opt.id = e.target.value === "" ? "" : Number(e.target.value);
+      onEventChange(false);
+    });
+    optIdField.appendChild(optIdInput);
+
+    const optLabelField = document.createElement("div");
+    optLabelField.className = "field";
+    optLabelField.innerHTML = "<label>Choice Label</label>";
+    const optLabelInput = document.createElement("input");
+    optLabelInput.type = "text";
+    optLabelInput.placeholder = "Button text shown to the player";
+    optLabelInput.value = opt.label ?? "";
+    optLabelInput.addEventListener("input", e => {
+      opt.label = e.target.value;
+      onEventChange(false);
+    });
+    optLabelField.appendChild(optLabelInput);
+
+    optMeta.append(optIdField, optLabelField);
+    optCard.appendChild(optMeta);
+
+    // Effects section for this option
+    if (!Array.isArray(opt.effects)) opt.effects = [];
+    const efBar = document.createElement("div");
+    efBar.className = "row";
+    efBar.style.justifyContent = "space-between";
+    const efLabel = document.createElement("span");
+    efLabel.className = "muted";
+    efLabel.style.fontWeight = "600";
+    efLabel.textContent = `Effects (${opt.effects.length})`;
+
+    const efAddBtns = document.createElement("div");
+    efAddBtns.className = "row";
+    const addButtons = [
+      ["+ Combat Event", EFFECT_TYPES.START_ENEMY_ENCOUNTER],
+      ["+ Combat Pool", EFFECT_TYPES.START_ENEMY_ENCOUNTER_POOL],
+      ["+ Specific Reward", EFFECT_TYPES.GRANT_REWARD],
+      ["+ Reward Pool", EFFECT_TYPES.GRANT_REWARD_POOL],
+      ["+ Custom", "custom_string"]
+    ];
+    for (const [text, preset] of addButtons) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "small";
+      b.textContent = text;
+      b.addEventListener("click", () => {
+        opt.effects.push(createEffectPreset(preset));
+        onEventChange(true);
+      });
+      efAddBtns.appendChild(b);
+    }
+    efBar.append(efLabel, efAddBtns);
+    optCard.appendChild(efBar);
+
+    if (opt.effects.length === 0) {
+      const noEf = document.createElement("div");
+      noEf.className = "muted";
+      noEf.textContent = "No effects on this option. Use the buttons above to call a combat event, combat pool, specific reward, or reward pool.";
+      optCard.appendChild(noEf);
+    } else {
+      opt.effects.forEach((_, efIdx) => {
+        optCard.appendChild(buildEffectRow(opt.effects, efIdx, onEventChange));
+      });
+    }
+
+    // Outcome dialogue for this option
+    if (!Array.isArray(opt.outcomeDialogue)) opt.outcomeDialogue = [];
+    const outSection = buildDialogueSection(
+      `Option #${opt.id} Outcome Dialogue`,
+      "Choice-specific dialogue shown immediately after selecting this option.",
+      opt.outcomeDialogue,
+      onEventChange
+    );
+    outSection.style.background = "#141923";
+    optCard.appendChild(outSection);
+
+    decCard.appendChild(optCard);
+  });
+
+  main.appendChild(decCard);
+
+  // Post-Choice Dialogue
+  if (!Array.isArray(entry.postDialogue)) entry.postDialogue = [];
+  main.appendChild(buildDialogueSection(
+    "Post-Choice Dialogue",
+    "Shared dialogue lines shown after the singular choice resolves.",
+    entry.postDialogue,
+    onEventChange
+  ));
+}
+
+function updateLiveOutputs() {
+  const entries = docRoot.entries || [];
+  $("entryCountBadge").textContent = `${entries.length} event${entries.length === 1 ? "" : "s"}${dirty ? " · unsaved" : ""}`;
+  $("jsonPreview").value = serializeEventPool(docRoot);
+
+  const { errors, warnings } = validateEventPool(docRoot, getCatalogs());
+  const box = $("validationBox");
+  box.innerHTML = "";
+
+  if (errors.length === 0 && warnings.length === 0) {
+    const ok = document.createElement("div");
+    ok.className = "validation-ok";
+    ok.textContent = "Valid event pool JSON (no errors or warnings).";
+    box.appendChild(ok);
+  } else {
+    for (const err of errors) {
+      const div = document.createElement("div");
+      div.className = "validation-err";
+      div.textContent = `Error: ${err}`;
+      box.appendChild(div);
+    }
+    for (const warn of warnings) {
+      const div = document.createElement("div");
+      div.className = "validation-warn";
+      div.textContent = `Warning: ${warn}`;
+      box.appendChild(div);
+    }
+  }
+}
+
+function renderAll() {
+  renderFloorTabs();
+  renderEventList();
+  renderMainEditor();
+  updateLiveOutputs();
+}
+
+function addNewEvent() {
+  if (!Array.isArray(docRoot.entries)) docRoot.entries = [];
+  const nextId = nextPositiveId(docRoot.entries);
+  docRoot.entries.push(createBlankEvent(nextId));
+  selectedIndex = docRoot.entries.length - 1;
+  dirty = true;
+  documentRevision++;
+  renderAll();
+}
+
+function applyLoadedEventPoolText(text, label, sourceInfo) {
+  const parsed = JSON.parse(text);
+  const normalized = parseEventPoolDocument(parsed);
+  const prevSelectedId = docRoot.entries[selectedIndex] ? docRoot.entries[selectedIndex].id : null;
+  docRoot = normalized;
+  dirty = false;
+  documentRevision++;
+  if (prevSelectedId !== null) {
+    const foundIdx = docRoot.entries.findIndex(e => e.id === prevSelectedId);
+    selectedIndex = foundIdx >= 0 ? foundIdx : 0;
+  } else {
+    selectedIndex = 0;
+  }
+  if (sourceInfo) eventSource = sourceInfo;
+  setPill("fileStatus", `Loaded ${label}`, "ok");
+  renderAll();
+}
+
+function loadCombatPoolText(text, label) {
+  const parsed = JSON.parse(text);
+  if (!isObject(parsed) || !Array.isArray(parsed.entries)) {
+    throw new Error("Expected combat encounter pool JSON with an 'entries' array.");
+  }
+  knownCombatEncounters = new Map();
+  for (const e of parsed.entries) {
+    if (isObject(e) && Number.isInteger(Number(e.id)) && Number(e.id) >= 1) {
+      knownCombatEncounters.set(Number(e.id), {
+        name: String(e.name || `Encounter ${e.id}`),
+        weight: Number(e.weight ?? 0),
+        spawnCount: Array.isArray(e.spawns) ? e.spawns.length : 0
+      });
+    }
+  }
+  combatPoolLabel = label;
+  setPill("combatStatus", `${label}: ${knownCombatEncounters.size} encounters`, "ok");
+  refreshCatalogDatalists();
+  renderAll();
+}
+
+function loadRewardsText(text) {
+  const parsed = JSON.parse(text);
+  if (!isObject(parsed) || !Array.isArray(parsed.rewards)) {
+    throw new Error("Expected rewards.json with a 'rewards' array.");
+  }
+  knownRewards = new Map();
+  for (const r of parsed.rewards) {
+    if (isObject(r) && typeof r.id === "string" && r.id.trim()) {
+      knownRewards.set(r.id.trim(), String(r.name || r.id));
+    }
+  }
+  updateRewardsStatusPill();
+  refreshCatalogDatalists();
+  renderAll();
+}
+
+function loadAbilitiesText(text) {
+  const parsed = JSON.parse(text);
+  if (!isObject(parsed) || !Array.isArray(parsed.abilities)) {
+    throw new Error("Expected abilities.json with an 'abilities' array.");
+  }
+  knownAbilities = new Map();
+  for (const a of parsed.abilities) {
+    if (isObject(a) && typeof a.id === "string" && a.id.trim()) {
+      knownAbilities.set(a.id.trim(), String(a.name || a.id));
+    }
+  }
+  updateRewardsStatusPill();
+  refreshCatalogDatalists();
+  renderAll();
+}
+
+function loadEnemiesText(text) {
+  const parsed = JSON.parse(text);
+  if (!isObject(parsed) || !Array.isArray(parsed.enemies)) {
+    throw new Error("Expected enemies.json with an 'enemies' array.");
+  }
+  knownEnemies = new Map();
+  for (const e of parsed.enemies) {
+    if (isObject(e) && Number.isInteger(Number(e.enemyID ?? e.id)) && Number(e.enemyID ?? e.id) >= 1) {
+      knownEnemies.set(Number(e.enemyID ?? e.id), String(e.name || `Enemy ${e.enemyID ?? e.id}`));
+    }
+  }
+  setPill("enemiesStatus", `enemies.json: ${knownEnemies.size}`, "ok");
+  refreshCatalogDatalists();
+  renderAll();
+}
+
+async function fetchProjectEventPool(floor, silentOnMissing = false) {
+  const info = EVENT_POOL_FILES.find(f => f.floor === floor) || EVENT_POOL_FILES[0];
+  const revAtStart = documentRevision;
+  const url = `../data/pools/${info.file}`;
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const text = await resp.text();
+    if (documentRevision !== revAtStart) return;
+    currentFloor = info.floor;
+    currentPoolFile = info.file;
+    fileHandle = null;
+    applyLoadedEventPoolText(text, info.file, { url });
+  } catch (err) {
+    if (documentRevision !== revAtStart) return;
+    setPill("fileStatus", `${info.file} not loaded`, "warn");
+    if (!silentOnMissing) {
+      alert(
+        `Could not auto-load ${info.file} (${err.message}).\n` +
+        `Use "Open JSON" to select data\\pools\\${info.file}.`
+      );
+    }
+  }
+}
+
+async function fetchProjectCombatPool(floor) {
+  const info = EVENT_POOL_FILES.find(f => f.floor === floor) || EVENT_POOL_FILES[0];
+  const url = `../data/pools/${info.combatFile}`;
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const text = await resp.text();
+    loadCombatPoolText(text, info.combatFile);
+  } catch {
+    setPill("combatStatus", `${info.combatFile} not loaded`, "warn");
+  }
+}
+
+async function fetchAuxCatalogs() {
+  const tasks = [
+    ["../data/rewards.json", text => loadRewardsText(text), () => updateRewardsStatusPill()],
+    ["../data/abilities.json", text => loadAbilitiesText(text), () => updateRewardsStatusPill()],
+    ["../data/enemies.json", text => loadEnemiesText(text), () => setPill("enemiesStatus", "enemies.json: not loaded", "warn")]
+  ];
+  await Promise.all(tasks.map(async ([url, onOk, onErr]) => {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      onOk(await resp.text());
+    } catch {
+      onErr();
+    }
+  }));
+}
+
+async function switchFloorPool(floor) {
+  if (floor === currentFloor && !fileHandle) return;
+  if (dirty && !confirm("You have unsaved changes. Switch floor pool and discard unsaved edits?")) {
+    return;
+  }
+  currentFloor = floor;
+  const info = EVENT_POOL_FILES.find(f => f.floor === floor) || EVENT_POOL_FILES[0];
+  currentPoolFile = info.file;
+  fileHandle = null;
+  dirty = false;
+  renderFloorTabs();
+  await Promise.all([
+    fetchProjectEventPool(floor, false),
+    fetchProjectCombatPool(floor)
+  ]);
+}
+
+async function openEventFile() {
+  if (dirty && !confirm("Discard unsaved changes and open another event pool JSON?")) return;
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        types: [{ description: "JSON files", accept: { "application/json": [".json"] } }]
+      });
+      const file = await handle.getFile();
+      const text = await file.text();
+      fileHandle = handle;
+      currentPoolFile = file.name;
+      const floorMatch = file.name.match(/encounters_floor(\d+)\.json/i);
+      if (floorMatch) currentFloor = Number(floorMatch[1]);
+      applyLoadedEventPoolText(text, file.name, { handle });
+    } catch (err) {
+      if (err && err.name !== "AbortError") alert(`Failed to open event file: ${err.message}`);
+    }
+    return;
+  }
+  $("eventsFallback").click();
+}
+
+async function reloadEventFile() {
+  if (dirty && !confirm("Discard unsaved changes and reload from disk?")) return;
+  const revAtStart = documentRevision;
+  try {
+    if (eventSource && eventSource.handle) {
+      const file = await eventSource.handle.getFile();
+      const text = await file.text();
+      if (documentRevision !== revAtStart) {
+        alert("Document changed while reloading; current edits were kept.");
+        return;
+      }
+      applyLoadedEventPoolText(text, file.name, eventSource);
+    } else if (eventSource && eventSource.url) {
+      const resp = await fetch(eventSource.url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const text = await resp.text();
+      if (documentRevision !== revAtStart) {
+        alert("Document changed while reloading; current edits were kept.");
+        return;
+      }
+      applyLoadedEventPoolText(text, currentPoolFile, eventSource);
+    } else {
+      alert('No reusable file handle available. Use "Open JSON" to re-select the file.');
+    }
+  } catch (err) {
+    alert(`Could not reload event file: ${err.message}`);
+  }
+}
+
+async function saveEventFile() {
+  const { errors } = validateEventPool(docRoot, getCatalogs());
+  if (errors.length > 0 && !confirm(`There are ${errors.length} validation error(s). Save anyway?`)) {
+    return;
+  }
+  const text = serializeEventPool(docRoot);
+  if (fileHandle && fileHandle.createWritable) {
+    try {
+      const writable = await fileHandle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      dirty = false;
+      documentRevision++;
+      setPill("fileStatus", `Saved ${currentPoolFile}`, "ok");
+      updateLiveOutputs();
+      return;
+    } catch (err) {
+      alert(`Failed to save file: ${err.message}`);
+      return;
+    }
+  }
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: currentPoolFile,
+        types: [{ description: "JSON files", accept: { "application/json": [".json"] } }]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      fileHandle = handle;
+      currentPoolFile = handle.name || currentPoolFile;
+      eventSource = { handle };
+      dirty = false;
+      documentRevision++;
+      setPill("fileStatus", `Saved ${currentPoolFile}`, "ok");
+      updateLiveOutputs();
+      return;
+    } catch (err) {
+      if (err && err.name !== "AbortError") alert(`Failed to save file: ${err.message}`);
+      return;
+    }
+  }
+  downloadEventFile();
+}
+
+function downloadEventFile() {
+  const text = serializeEventPool(docRoot);
+  const blob = new Blob([text], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = currentPoolFile;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function openCatalogFile(fallbackId, onText) {
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        types: [{ description: "JSON files", accept: { "application/json": [".json"] } }]
+      });
+      const file = await handle.getFile();
+      onText(await file.text(), file.name);
+    } catch (err) {
+      if (err && err.name !== "AbortError") alert(`Failed to load file: ${err.message}`);
+    }
+    return;
+  }
+  $(fallbackId).click();
+}
+
+$("btnNewEvent").addEventListener("click", addNewEvent);
+$("searchInput").addEventListener("input", renderEventList);
+$("btnOpenEvents").addEventListener("click", openEventFile);
+$("btnReloadEvents").addEventListener("click", reloadEventFile);
+$("btnSaveEvents").addEventListener("click", saveEventFile);
+$("btnDownloadEvents").addEventListener("click", downloadEventFile);
+$("btnCopyJson").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(serializeEventPool(docRoot));
+    setPill("fileStatus", "Copied JSON to clipboard", "ok");
+  } catch (err) {
+    alert(`Clipboard copy failed: ${err.message}`);
+  }
+});
+
+$("btnOpenCombatPool").addEventListener("click", () =>
+  openCatalogFile("combatFallback", (text, name) => loadCombatPoolText(text, name))
+);
+$("btnOpenRewards").addEventListener("click", () =>
+  openCatalogFile("rewardsFallback", text => loadRewardsText(text))
+);
+$("btnOpenAbilities").addEventListener("click", () =>
+  openCatalogFile("abilitiesFallback", text => loadAbilitiesText(text))
+);
+$("btnOpenEnemies").addEventListener("click", () =>
+  openCatalogFile("enemiesFallback", text => loadEnemiesText(text))
+);
+
+$("eventsFallback").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    fileHandle = null;
+    currentPoolFile = file.name;
+    applyLoadedEventPoolText(await file.text(), file.name, { reselect: true });
+  } catch (err) {
+    alert(`Failed to load event JSON: ${err.message}`);
+  }
+});
+
+$("combatFallback").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    loadCombatPoolText(await file.text(), file.name);
+  } catch (err) {
+    alert(`Failed to load combat pool: ${err.message}`);
+  }
+});
+
+$("rewardsFallback").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    loadRewardsText(await file.text());
+  } catch (err) {
+    alert(`Failed to load rewards.json: ${err.message}`);
+  }
+});
+
+$("abilitiesFallback").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    loadAbilitiesText(await file.text());
+  } catch (err) {
+    alert(`Failed to load abilities.json: ${err.message}`);
+  }
+});
+
+$("enemiesFallback").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    loadEnemiesText(await file.text());
+  } catch (err) {
+    alert(`Failed to load enemies.json: ${err.message}`);
+  }
+});
+
+window.addEventListener("beforeunload", e => {
+  if (dirty) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+
+renderAll();
+fetchProjectEventPool(1, true);
+fetchProjectCombatPool(1);
+fetchAuxCatalogs();
+</script>
+</body>
+</html>

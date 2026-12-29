@@ -1,0 +1,111 @@
+{
+  "entries": [
+    {
+      "id": 1,
+      "name": "Wandering Swordsman",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 2
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 2,
+      "name": "Farmer",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 3
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 3,
+      "name": "Sword Rack",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 6
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 4,
+      "name": "Hunter",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 7
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 5,
+      "name": "Fortune",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 8
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 6,
+      "name": "Minor Beast",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 9
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    },
+    {
+      "id": 7,
+      "name": "Pack of Dogs",
+      "weight": 1,
+      "spawns": [
+        {
+          "slot": 1,
+          "enemyID": 15
+        },
+        {
+          "slot": 2,
+          "enemyID": 15
+        },
+        {
+          "slot": 3,
+          "enemyID": 15
+        },
+        {
+          "slot": 4,
+          "enemyID": 15
+        },
+        {
+          "slot": 5,
+          "enemyID": 15
+        }
+      ],
+      "preDialogue": [],
+      "postDialogue": []
+    }
+  ]
+}
