@@ -55,7 +55,7 @@
         },
         {
           "id": "add_passive_ability",
-          "abilityId": "passive_1_generate_qi_start"
+          "abilityId": "qi_1_generate_qi_start"
         }
       ]
     }

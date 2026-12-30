@@ -191,6 +191,8 @@ public final class CombatEffects {
 
         void gainQi(int participantEntityId, Element element, int amount);
 
+        default void loseQi(int participantEntityId, Element element, int amount) {}
+
         void drawQi(int participantEntityId, int count);
 
         void applyLingeringEffect(int ownerEntityId, String lingeringEffectId, int stacks);

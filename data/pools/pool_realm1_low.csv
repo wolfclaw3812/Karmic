@@ -6,7 +6,7 @@ fire_1_burn,10,0,0,0,0,0
 fire_1_scorch,10,0,0,0,0,0
 metal_1_block,10,0,0,0,0,0
 metal_1_strike,10,0,0,0,0,0
-passive_1_generate_qi_start,10,0,0,0,0,0
+qi_1_generate_qi_start,10,0,0,0,0,0
 qi_1_refresh,10,0,0,0,0,0
 spirit_1_combat,10,0,0,0,0,0
 spirit_1_floor,10,0,0,0,0,0

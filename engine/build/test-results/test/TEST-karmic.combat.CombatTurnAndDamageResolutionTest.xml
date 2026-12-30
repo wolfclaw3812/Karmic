@@ -1,35 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="karmic.combat.CombatTurnAndDamageResolutionTest" tests="29" skipped="0" failures="0" errors="0" timestamp="2026-12-29T22:53:48.557Z" hostname="CZHONG" time="0.344">
+<testsuite name="karmic.combat.CombatTurnAndDamageResolutionTest" tests="30" skipped="0" failures="0" errors="0" timestamp="2026-12-30T17:24:25.230Z" hostname="CZHONG" time="0.039">
   <properties/>
-  <testcase name="groupOverrideUsesLivingTargetsWhenTheEffectResolves()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.069"/>
-  <testcase name="turnEndSequenceDiscardsUnpreservedQiDecaysVulnerableAndExpiresTurnBasedLingering()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.011"/>
-  <testcase name="tempAbilitiesJsonLoadsCleanlyWithZeroInvalidEntries(Path)" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.157"/>
-  <testcase name="reviveLingeringEffectPreventsDefeatAndStatusStacksCapAt65535()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.003"/>
-  <testcase name="aoeAttackAppliesCalculationModifiersToEveryTargetAndNormalizesNonFiniteValues(Path)" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.007"/>
-  <testcase name="permanentMaxHpGrantsFlatMaxAndCurrentHpAndPersistsInCombatResolution()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
-  <testcase name="nextAttackDamageAddsToBaseBeforeAttackMultipliers()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
-  <testcase name="inlineHybridLingeringMergesStacksScalesPerStackBeforeLossAndSupportsAnyParticipantDefeated()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.008"/>
-  <testcase name="scaledEffectRepeatMetricOneRepeatsAttackByRepeatMultiplier()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
-  <testcase name="attacksFromLingeringTriggersDoNotConsumeTheNextAttackCardBonus()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
-  <testcase name="participantCountersTrackHealthHealedDamageDealtAndAttacksMadeForTurnAndCombat()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="groupOverrideUsesLivingTargetsWhenTheEffectResolves()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
+  <testcase name="turnEndSequenceDiscardsUnpreservedQiDecaysVulnerableAndExpiresTurnBasedLingering()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="tempAbilitiesJsonLoadsCleanlyWithZeroInvalidEntries(Path)" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.006"/>
+  <testcase name="reviveLingeringEffectPreventsDefeatAndStatusStacksCapAt65535()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="aoeAttackAppliesCalculationModifiersToEveryTargetAndNormalizesNonFiniteValues(Path)" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.004"/>
+  <testcase name="permanentMaxHpGrantsFlatMaxAndCurrentHpAndPersistsInCombatResolution()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="loseQiSupportsSpecificElementAndRandomModeWithCappingAndScaledEffect()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="nextAttackDamageAddsToBaseBeforeAttackMultipliers()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
+  <testcase name="inlineHybridLingeringMergesStacksScalesPerStackBeforeLossAndSupportsAnyParticipantDefeated()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="scaledEffectRepeatMetricOneRepeatsAttackByRepeatMultiplier()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="attacksFromLingeringTriggersDoNotConsumeTheNextAttackCardBonus()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="participantCountersTrackHealthHealedDamageDealtAndAttacksMadeForTurnAndCombat()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
   <testcase name="threeZoneAttackMathWithVulnerablePreservesFloatPrecisionAndFloorsAtFinalStep()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
-  <testcase name="transferRandomDebuffMovesOnlyNegativeStatusesAndPrefersCardEnemyTarget()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
-  <testcase name="strengthNextAttackDamageWeakAndVulnerableCombineInBaseAddAndFinalMult()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
-  <testcase name="editorLingeringCatalogMatchesRegisteredEffects()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.023"/>
-  <testcase name="previousAbilityBonusesPersistAcrossTurnsAndAreIndependentForEachCombatant()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.007"/>
-  <testcase name="playerFrontendQueriesReportUseLimitsTargetsAndBonusConditionsWithoutSideEffects()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="transferRandomDebuffMovesOnlyNegativeStatusesAndPrefersCardEnemyTarget()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="strengthNextAttackDamageWeakAndVulnerableCombineInBaseAddAndFinalMult()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="editorLingeringCatalogMatchesRegisteredEffects()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="previousAbilityBonusesPersistAcrossTurnsAndAreIndependentForEachCombatant()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="playerFrontendQueriesReportUseLimitsTargetsAndBonusConditionsWithoutSideEffects()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
   <testcase name="scaledEffectExtensionsCoverConsumeRepeatHpDiffMaxEnemyLossAndEventAmount()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
   <testcase name="abilityUseConditionsEnforceOncePerTurnOncePerCombatAndFirstActionOnly()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
-  <testcase name="ferocityScalesAdditivelyInBonusMultIgnoresNonAttackDamageAndConsumesOneStackPerAttack()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="ferocityScalesAdditivelyInBonusMultIgnoresNonAttackDamageAndConsumesOneStackPerAttack()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
   <testcase name="scaledEffectSupportsSelfTargetAllEnemiesMetricsPercentMultiplierBaseAndCap()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
-  <testcase name="drawQiFiresOnQiGainedOnlyWhenBelowCapAndTurnEndLethalEndsWithCombatEndedLast()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.004"/>
-  <testcase name="attackToDrainTriggerTurnEffectsAndLiveBonusConditionsWorkTogether()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
-  <testcase name="effectDamageBypassesModifiersAndVulnerableAndFiresPreAndPostBlockEventsCorrectly()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.003"/>
+  <testcase name="drawQiFiresOnQiGainedOnlyWhenBelowCapAndTurnEndLethalEndsWithCombatEndedLast()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.002"/>
+  <testcase name="attackToDrainTriggerTurnEffectsAndLiveBonusConditionsWorkTogether()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
+  <testcase name="effectDamageBypassesModifiersAndVulnerableAndFiresPreAndPostBlockEventsCorrectly()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
   <testcase name="attackBuffConsumesOnlyStacksPresentForLastAttack()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
   <testcase name="pierceIgnoresBlockAndGuardbreakDoublesBlockDamageEachConsumingOneStack()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
-  <testcase name="nextAttackDamageStacksAcrossTurnsAndExpiresAfterAllHitsAndTargets()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
-  <testcase name="sharpnessAddsBonusAddOnlyToFirstSingularAttackAndPersistsAcrossTurns()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
-  <testcase name="turnStartSequenceExecutesPoisonBlockHalveQiDrawAndTurnStartLingeringInExactOrder()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.003"/>
+  <testcase name="nextAttackDamageStacksAcrossTurnsAndExpiresAfterAllHitsAndTargets()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.0"/>
+  <testcase name="sharpnessAddsBonusAddOnlyToFirstSingularAttackAndPersistsAcrossTurns()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
+  <testcase name="turnStartSequenceExecutesPoisonBlockHalveQiDrawAndTurnStartLingeringInExactOrder()" classname="karmic.combat.CombatTurnAndDamageResolutionTest" time="0.001"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

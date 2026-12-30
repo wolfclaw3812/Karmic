@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="karmic.combat.EnemyTemplateAndAiTest" tests="8" skipped="0" failures="1" errors="0" timestamp="2026-12-30T17:24:24.706Z" hostname="CZHONG" time="0.243">
+  <properties/>
+  <testcase name="enemyOptionalSpriteAndPortraitParseFallbackAndRejectBlank(Path)" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.121"/>
+  <testcase name="loaderParsesStateMachineCombosAndRejectsUnknownAiAbility(Path)" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.01"/>
+  <testcase name="generatorToSpenderComboWorksWhenRequireFullQiUpfrontIsFalse()" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.026"/>
+  <testcase name="projectAbilitiesJsonLoadsCleanlyWithBuiltInCombatEffects(Path)" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.044"/>
+  <testcase name="stateMachineTransitionsAndConditionalTargetPolicyExecuteAsConfigured()" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.005"/>
+  <testcase name="abilityOptionalIconParsesDefaultsToNullAndRejectsBlank(Path)" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.004"/>
+  <testcase name="comboChecksCombinedQiUpfrontAndPreservesElementForLaterStep()" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.002"/>
+  <testcase name="projectEnemiesJsonLoadsCleanlyAgainstProjectAbilities(Path)" classname="karmic.combat.EnemyTemplateAndAiTest" time="0.016">
+    <failure message="org.opentest4j.AssertionFailedError: expected: &lt;20&gt; but was: &lt;26&gt;" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: expected: &lt;20&gt; but was: &lt;26&gt;
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)
+	at karmic.combat.EnemyTemplateAndAiTest.projectEnemiesJsonLoadsCleanlyAgainstProjectAbilities(EnemyTemplateAndAiTest.java:83)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+</failure>
+  </testcase>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

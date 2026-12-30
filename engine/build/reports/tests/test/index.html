@@ -14,7 +14,7 @@
 <div class="tab-container">
 <ul class="tabLinks">
 <li>
-<a class="successGroup" href="#">Gradle Test Run :engine:test</a>
+<a class="failureGroup" href="#">Gradle Test Run :engine:test</a>
 </li>
 </ul>
 <div class="tab">
@@ -38,13 +38,13 @@
 <tr>
 <td>
 <div class="infoBox">
-<div class="counter">29</div>
+<div class="counter">145</div>
 <p>tests</p>
 </div>
 </td>
 <td>
 <div class="infoBox">
-<div class="counter">0</div>
+<div class="counter">6</div>
 <p>failures</p>
 </div>
 </td>
@@ -56,7 +56,7 @@
 </td>
 <td>
 <div class="infoBox duration">
-<div class="counter">1.069s</div>
+<div class="counter">1.408s</div>
 <p>duration</p>
 </div>
 </td>
@@ -65,14 +65,87 @@
 </div>
 </td>
 <td>
-<div class="infoBox success successRate">
-<div class="percent">100%</div>
+<div class="infoBox failures successRate">
+<div class="percent">95%</div>
 <p>successful</p>
 </div>
 </td>
 </tr>
 </table>
 </div>
+<div class="tab-container">
+<ul class="tabLinks">
+<li>
+<a class="" href="#">Failed</a>
+</li>
+<li>
+<a class="" href="#">All</a>
+</li>
+</ul>
+<div class="tab">
+<h2>Failed</h2>
+<table class="test-results sortable">
+<thead>
+<tr>
+<th>Child</th>
+<th>Name</th>
+<th data-sort-default="desc">Tests</th>
+<th data-sort-default="desc">Failures</th>
+<th data-sort-default="desc">Skipped</th>
+<th data-sort-default="desc">Duration</th>
+<th>Success rate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="failures">
+<a href="karmic.combat.EnemyTemplateAndAiTest/index.html">EnemyTemplateAndAiTest</a>
+</td>
+<td class="path">karmic.combat.EnemyTemplateAndAiTest</td>
+<td>8</td>
+<td>1</td>
+<td>0</td>
+<td data-sort-value="245">0.245s</td>
+<td class="failures" data-sort-value="87">87%</td>
+</tr>
+<tr>
+<td class="failures">
+<a href="karmic.meta.PreRunSetupAndInitTest/index.html">PreRunSetupAndInitTest</a>
+</td>
+<td class="path">karmic.meta.PreRunSetupAndInitTest</td>
+<td>13</td>
+<td>1</td>
+<td>0</td>
+<td data-sort-value="67">0.067s</td>
+<td class="failures" data-sort-value="92">92%</td>
+</tr>
+<tr>
+<td class="failures">
+<a href="karmic.run.FloorMapAndCategoryTest/index.html">FloorMapAndCategoryTest</a>
+</td>
+<td class="path">karmic.run.FloorMapAndCategoryTest</td>
+<td>4</td>
+<td>1</td>
+<td>0</td>
+<td data-sort-value="33">0.033s</td>
+<td class="failures" data-sort-value="75">75%</td>
+</tr>
+<tr>
+<td class="failures">
+<a href="karmic.run.NonCombatEncounterTriggerTest/index.html">NonCombatEncounterTriggerTest</a>
+</td>
+<td class="path">karmic.run.NonCombatEncounterTriggerTest</td>
+<td>14</td>
+<td>3</td>
+<td>0</td>
+<td data-sort-value="92">0.092s</td>
+<td class="failures" data-sort-value="78">78%</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="tab">
+<h2>All</h2>
 <table class="test-results sortable">
 <thead>
 <tr>
@@ -88,17 +161,184 @@
 <tbody>
 <tr>
 <td class="success">
+<a href="karmic.combat.ActionValueSchedulerAndQiTest/index.html">ActionValueSchedulerAndQiTest</a>
+</td>
+<td class="path">karmic.combat.ActionValueSchedulerAndQiTest</td>
+<td>9</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="16">0.016s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.combat.CombatDifficultyModifierTest/index.html">CombatDifficultyModifierTest</a>
+</td>
+<td class="path">karmic.combat.CombatDifficultyModifierTest</td>
+<td>2</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="3">0.003s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.combat.CombatEncounterLingeringAndAITest/index.html">CombatEncounterLingeringAndAITest</a>
+</td>
+<td class="path">karmic.combat.CombatEncounterLingeringAndAITest</td>
+<td>16</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="45">0.045s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
 <a href="karmic.combat.CombatTurnAndDamageResolutionTest/index.html">CombatTurnAndDamageResolutionTest</a>
 </td>
 <td class="path">karmic.combat.CombatTurnAndDamageResolutionTest</td>
-<td>29</td>
+<td>30</td>
 <td>0</td>
 <td>0</td>
-<td data-sort-value="345">0.345s</td>
+<td data-sort-value="40">0.040s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="failures">
+<a href="karmic.combat.EnemyTemplateAndAiTest/index.html">EnemyTemplateAndAiTest</a>
+</td>
+<td class="path">karmic.combat.EnemyTemplateAndAiTest</td>
+<td>8</td>
+<td>1</td>
+<td>0</td>
+<td data-sort-value="245">0.245s</td>
+<td class="failures" data-sort-value="87">87%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.data.DataLoadingTest/index.html">DataLoadingTest</a>
+</td>
+<td class="path">karmic.data.DataLoadingTest</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="63">0.063s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.meta.MetaProgressionTest/index.html">MetaProgressionTest</a>
+</td>
+<td class="path">karmic.meta.MetaProgressionTest</td>
+<td>7</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="13">0.013s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="failures">
+<a href="karmic.meta.PreRunSetupAndInitTest/index.html">PreRunSetupAndInitTest</a>
+</td>
+<td class="path">karmic.meta.PreRunSetupAndInitTest</td>
+<td>13</td>
+<td>1</td>
+<td>0</td>
+<td data-sort-value="67">0.067s</td>
+<td class="failures" data-sort-value="92">92%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.meta.SavePersistenceAndHistoryTest/index.html">SavePersistenceAndHistoryTest</a>
+</td>
+<td class="path">karmic.meta.SavePersistenceAndHistoryTest</td>
+<td>2</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="18">0.018s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.meta.UpgradeTreeDataAndEffectsTest/index.html">UpgradeTreeDataAndEffectsTest</a>
+</td>
+<td class="path">karmic.meta.UpgradeTreeDataAndEffectsTest</td>
+<td>8</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="37">0.037s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="failures">
+<a href="karmic.run.FloorMapAndCategoryTest/index.html">FloorMapAndCategoryTest</a>
+</td>
+<td class="path">karmic.run.FloorMapAndCategoryTest</td>
+<td>4</td>
+<td>1</td>
+<td>0</td>
+<td data-sort-value="33">0.033s</td>
+<td class="failures" data-sort-value="75">75%</td>
+</tr>
+<tr>
+<td class="failures">
+<a href="karmic.run.NonCombatEncounterTriggerTest/index.html">NonCombatEncounterTriggerTest</a>
+</td>
+<td class="path">karmic.run.NonCombatEncounterTriggerTest</td>
+<td>14</td>
+<td>3</td>
+<td>0</td>
+<td data-sort-value="92">0.092s</td>
+<td class="failures" data-sort-value="78">78%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.run.PlaytestingFeedbackEngineTest/index.html">PlaytestingFeedbackEngineTest</a>
+</td>
+<td class="path">karmic.run.PlaytestingFeedbackEngineTest</td>
+<td>2</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="85">0.085s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.run.RewardSelectionAndLoadoutTest/index.html">RewardSelectionAndLoadoutTest</a>
+</td>
+<td class="path">karmic.run.RewardSelectionAndLoadoutTest</td>
+<td>6</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="3">0.003s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.run.RunLoopProgressionAndBreakthroughTest/index.html">RunLoopProgressionAndBreakthroughTest</a>
+</td>
+<td class="path">karmic.run.RunLoopProgressionAndBreakthroughTest</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="17">0.017s</td>
+<td class="success" data-sort-value="100">100%</td>
+</tr>
+<tr>
+<td class="success">
+<a href="karmic.run.RunSessionPersistenceTest/index.html">RunSessionPersistenceTest</a>
+</td>
+<td class="path">karmic.run.RunSessionPersistenceTest</td>
+<td>4</td>
+<td>0</td>
+<td>0</td>
+<td data-sort-value="63">0.063s</td>
 <td class="success" data-sort-value="100">100%</td>
 </tr>
 </tbody>
 </table>
+</div>
+</div>
 </div>
 </div>
 </div>
@@ -111,7 +351,7 @@
 <input id="line-wrapping-toggle" type="checkbox" autocomplete="off"/>
 </label>
 </div>Generated by 
-<a href="https://www.gradle.org">Gradle 9.7.0</a> at Dec 29, 2026, 5:53:48 PM</p>
+<a href="https://www.gradle.org">Gradle 9.7.0</a> at Dec 30, 2026, 12:24:25 PM</p>
 </div>
 </div>
 </body>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="karmic.desktop.screens.PlaytestingUiTest" tests="5" skipped="0" failures="1" errors="0" timestamp="2026-12-30T17:24:22.661Z" hostname="CZHONG" time="1.292">
+  <properties/>
+  <testcase name="floorMapHorizontalSpacingProvidesClearGapBetweenNodes()" classname="karmic.desktop.screens.PlaytestingUiTest" time="0.001"/>
+  <testcase name="combatSandboxScreenLaunchesFightAndReturnsToSetupWithoutCrashing(Path)" classname="karmic.desktop.screens.PlaytestingUiTest" time="1.174"/>
+  <testcase name="startingRunWithLiveDataAndProfileSucceeds(Path)" classname="karmic.desktop.screens.PlaytestingUiTest" time="0.03"/>
+  <testcase name="upgradeTreeLayerWithChildrenOnlyDoesNotSwallowTopBarBackButtonHits()" classname="karmic.desktop.screens.PlaytestingUiTest" time="0.0"/>
+  <testcase name="clickingConfirmOnPreRunScreenTransitionsToRunScreenWithoutCrashing(Path)" classname="karmic.desktop.screens.PlaytestingUiTest" time="0.086">
+    <failure message="java.lang.NullPointerException: Cannot read field &quot;javaCallback&quot; because the return value of &quot;java.util.concurrent.ConcurrentHashMap.get(Object)&quot; is null" type="java.lang.NullPointerException">java.lang.NullPointerException: Cannot read field &quot;javaCallback&quot; because the return value of &quot;java.util.concurrent.ConcurrentHashMap.get(Object)&quot; is null
+	at org.lwjgl.system.Upcalls.upcallGet(Upcalls.java:128)
+	at org.lwjgl.system.Callback.get(Callback.java:66)
+	at org.lwjgl.glfw.GLFWErrorCallback.create(GLFWErrorCallback.java:27)
+	at org.lwjgl.glfw.GLFWErrorCallback.createSafe(GLFWErrorCallback.java:30)
+	at org.lwjgl.glfw.GLFW.glfwSetErrorCallback(GLFW.java:682)
+	at com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application.initializeGlfw(Lwjgl3Application.java:85)
+	at com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application.&lt;init&gt;(Lwjgl3Application.java:125)
+	at karmic.desktop.screens.PlaytestingUiTest.clickingConfirmOnPreRunScreenTransitionsToRunScreenWithoutCrashing(PlaytestingUiTest.java:57)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+</failure>
+  </testcase>
+  <system-out><![CDATA[[Karmic] Engine bootstrap succeeded (total_floors=7, warning_log=C:\Users\collin\AppData\Local\Temp\junit-10519962947571432547\logs\warnings.log)
+[Karmic] UI font: C:\Windows\Fonts\msyh.ttc
+[Karmic] Desktop client disposed
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

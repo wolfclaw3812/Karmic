@@ -43,6 +43,7 @@ public final class BuiltInCombatEffects {
                 removeStatusPrimitive(),
                 removeBlockPrimitive(),
                 gainQiPrimitive(),
+                loseQiPrimitive(),
                 drawQiPrimitive(),
                 applyLingeringPrimitive(),
                 removeLingeringPrimitive(),
@@ -501,6 +502,36 @@ public final class BuiltInCombatEffects {
                 }
             }
         };
+    }
+
+    /** Parameterized primitive: {@code { "id": "lose_qi", "amount": <int>, "element": <optional element or "random"> }}. */
+    public static CombatImmediateEffect loseQiPrimitive() {
+        return new CombatImmediateEffect() {
+            @Override
+            public String id() {
+                return "lose_qi";
+            }
+
+            @Override
+            public void execute(CombatEffects.CombatEffectContext context) {
+                Element element = parseOptionalLoseElement(context.optionalParamString("element"));
+                int amount = context.paramInt("amount");
+                for (int targetId : context.targetEntityIds()) {
+                    context.loseQi(targetId, element, amount);
+                }
+            }
+        };
+    }
+
+    private static Element parseOptionalLoseElement(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || "RANDOM".equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        return Element.valueOf(trimmed.toUpperCase(java.util.Locale.ROOT));
     }
 
     /** Parameterized primitive: {@code { "id": "apply_lingering", "lingeringId": <string>, "stacks": <optional int> }}. */
@@ -1061,6 +1092,12 @@ public final class BuiltInCombatEffects {
                         int amount = (int) Math.round(raw);
                         if (amount > 0) {
                             context.gainQi(targetId, context.paramElement("element"), amount);
+                        }
+                    }
+                    case "lose_qi" -> {
+                        int amount = (int) Math.round(raw);
+                        if (amount > 0) {
+                            context.loseQi(targetId, parseOptionalLoseElement(context.optionalParamString("element")), amount);
                         }
                     }
                     case "draw_qi" -> {

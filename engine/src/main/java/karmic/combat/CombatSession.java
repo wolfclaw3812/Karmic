@@ -2228,6 +2228,40 @@ public final class CombatSession {
         );
     }
 
+    private void loseQiInternal(int participantEntityId, Element element, int amount) {
+        CombatParticipant target = participant(participantEntityId);
+        if (target == null || !target.isAlive() || isEnded() || amount <= 0) {
+            return;
+        }
+        if (element != null) {
+            int current = target.qiPool().amount(element);
+            int spend = Math.min(current, amount);
+            if (spend > 0) {
+                target.qiPool().spend(List.of(QiCostTerm.element(element, spend)), Map.of(element, spend));
+                emit(new CombatPresentationEvent.QiDiscarded(participantEntityId, Map.of(element, spend)));
+            }
+            return;
+        }
+        EnumMap<Element, Integer> lost = new EnumMap<>(Element.class);
+        for (int i = 0; i < amount; i++) {
+            List<Element> available = new ArrayList<>();
+            for (Element candidate : Element.values()) {
+                if (target.qiPool().amount(candidate) > 0) {
+                    available.add(candidate);
+                }
+            }
+            if (available.isEmpty()) {
+                break;
+            }
+            Element chosen = available.get(random.nextInt(available.size()));
+            target.qiPool().spend(List.of(QiCostTerm.element(chosen, 1)), Map.of(chosen, 1));
+            lost.merge(chosen, 1, Integer::sum);
+        }
+        if (!lost.isEmpty()) {
+            emit(new CombatPresentationEvent.QiDiscarded(participantEntityId, lost));
+        }
+    }
+
     private void drawQiInternal(CombatParticipant target, int count) {
         if (target == null || !target.isAlive() || isEnded() || count <= 0) {
             return;
@@ -2951,6 +2985,11 @@ public final class CombatSession {
         @Override
         public void gainQi(int participantEntityId, Element element, int amount) {
             gainQiInternal(participantEntityId, element, amount);
+        }
+
+        @Override
+        public void loseQi(int participantEntityId, Element element, int amount) {
+            loseQiInternal(participantEntityId, element, amount);
         }
 
         @Override

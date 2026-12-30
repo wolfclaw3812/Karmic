@@ -102,16 +102,23 @@ test("descriptionOverride can be set, cleared, and validated in Ability Details"
   assert.equal(context.validate().length, 0);
 });
 
-test("status catalog populates apply_status datalist and transfer_random_debuff preset works", () => {
+test("status catalog populates apply_status dropdown and transfer_random_debuff preset works", () => {
   const context = harness(["next_attack_damage"], true, ["poison", "strength", "vulnerable", "weak"]);
   const effects = [{ id: "apply_status", statusId: "weak", stacks: 2 }];
   const main = new Element();
   context.renderEffects(effects, "Effects", main);
   const card = main.children[0];
   const box = card.querySelector(".effects").children[0];
-  assert.match(box.innerHTML, /<input data-param="statusId"[^>]+list="status-Effects-0"/);
+  assert.match(box.innerHTML, /<select data-param="statusId"/);
+  assert.match(box.innerHTML, /<option value="poison">/);
   assert.match(box.innerHTML, /<option value="strength">/);
-  assert.match(box.innerHTML, /<option value="weak">/);
+  assert.match(box.innerHTML, /<option value="vulnerable">/);
+  assert.match(box.innerHTML, /<option value="weak" selected>/);
+
+  const select = box.querySelector('[data-param="statusId"]');
+  select.value = "strength";
+  select.oninput();
+  assert.equal(effects[0].statusId, "strength");
 
   card.querySelector(".preset").value = "transfer_random_debuff";
   card.querySelector(".add").onclick();
@@ -521,5 +528,32 @@ test("scaled_effect accepts ONE for metric and repeatMetric in editor and valida
     ]
   };
   vm.runInContext("docRoot = validOneDoc;", context);
+  assert.equal(context.validate().length, 0);
+});
+
+test("lose_qi defaults to Random element dropdown and supports specific elements", () => {
+  const context = harness(["sharpness"]);
+  const effects = [{ id: "lose_qi", amount: 2 }];
+  const main = new Element();
+  context.renderEffects(effects, "Effects", main);
+  const box = main.children[0].querySelector(".effects").children[0];
+  assert.match(box.innerHTML, /<select data-param="element"/);
+  assert.match(box.innerHTML, /<option value="" selected>Random<\/option>/);
+
+  const select = box.querySelector('[data-param="element"]');
+  select.value = "water";
+  select.oninput();
+  assert.equal(effects[0].element, "water");
+
+  select.value = "";
+  select.oninput();
+  assert.equal("element" in effects[0], false);
+
+  context.loseDoc = {
+    abilities: [
+      { id: "drain_qi", name: "Drain Qi", type: "ACTIVE", cost: [], effects: [{ id: "lose_qi", amount: 2 }, { id: "lose_qi", element: "fire", amount: 1 }] }
+    ]
+  };
+  vm.runInContext("docRoot = loseDoc;", context);
   assert.equal(context.validate().length, 0);
 });

@@ -122,10 +122,16 @@ Status effects carry explicit `POSITIVE` or `NEGATIVE` polarity and are capped a
   3. Determine the opposing-side recipient: if the card targeted an enemy and this effect's target is `SELF`, use the card's chosen enemy target (if alive); otherwise choose a random living combatant on the opposing side of the source target. (If no living opponent exists, do nothing.)
   4. Apply `1` stack of that status to the recipient (triggering `ON_STATUS_APPLIED`).
 
+### Lose Qi (`lose_qi`)
+- **Type:** Immediate effect with `amount` (`int`) and optional `element` (`metal` | `wood` | `water` | `fire` | `earth` | `"random"`).
+- **Modes:**
+  - **Random (default, when `element` is omitted, blank, or `"random"`):** Removes up to `amount` total Qi from the target by repeatedly choosing a random element with `> 0` Qi and spending `1` unit.
+  - **Specific element:** Removes up to `amount` Qi of the specified element from the target (capped at current stored amount).
+
 ### Scaled Effect (`scaled_effect`)
 - **Type:** Parameterized immediate effect that computes its amount dynamically from live combat state (`base + metricValue * scale`, optionally capped by `cap`).
 - **Parameters:**
-  - `effect`: Target immediate effect to run (`attack`, `defend`, `effect_damage`, `direct_hp`, `modify_max_hp`, `permanent_max_hp`, `apply_status`, `remove_status`, `remove_block`, `gain_qi`, `draw_qi`, `apply_lingering`, `remove_lingering`). Additional target-effect params (`statusId`, `element`, `lingeringId`) are passed through as needed.
+  - `effect`: Target immediate effect to run (`attack`, `defend`, `effect_damage`, `direct_hp`, `modify_max_hp`, `permanent_max_hp`, `apply_status`, `remove_status`, `remove_block`, `gain_qi`, `lose_qi`, `draw_qi`, `apply_lingering`, `remove_lingering`). Additional target-effect params (`statusId`, `element`, `lingeringId`) are passed through as needed.
   - `source`: Which combatant(s) to measure (`SELF`, `TARGET`, `ALL_ENEMIES`, `ALL_ALLIES`). `TARGET` evaluates each resolved target individually (falling back to the card's chosen target(s) when `targeting` is overridden to `SELF`).
   - `metric`: What to measure (`BLOCK`, `CURRENT_HP`, `MAX_HP`, `MISSING_HP`, `CURRENT_HP_DIFF`, `MAX_HP_DIFF`, `MAX_ENEMY_HP_LOSS`, `EVENT_AMOUNT`, `TOTAL_QI`, `ELEMENT_QI`, `STATUS_STACKS`, `POSITIVE_STATUS_TYPES`, `NEGATIVE_STATUS_TYPES`, `POSITIVE_STATUS_STACKS`, `NEGATIVE_STATUS_STACKS`, `LINGERING_STACKS`, `SUBLIMITY`, `ADAMANCE`, `TRANSCENDANCE`, `ONE`). Use `metricElement`, `metricStatusId`, or `metricLingeringId` when measuring a different element/status/lingering ID than the output effect uses.
   - `percent` / `multiplier` *(optional, defaults to `100%` / `1.0`)*: Scale factor applied to the measured metric.

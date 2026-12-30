@@ -159,6 +159,7 @@ const PRESETS = {
   remove_block: { id:"remove_block" },
   transfer_random_debuff: { id:"transfer_random_debuff", stacks:1 },
   gain_qi: { id:"gain_qi", element:"fire", amount:1 },
+  lose_qi: { id:"lose_qi", amount:1 },
   draw_qi: { id:"draw_qi", amount:1 },
   apply_lingering: { id:"apply_lingering", lingeringId:"", stacks:1 },
   remove_lingering: { id:"remove_lingering", lingeringId:"", stacks:1 },
@@ -176,7 +177,7 @@ const PRESETS = {
 const SCALED_EFFECTS = [
   "attack", "defend", "effect_damage", "direct_hp", "modify_max_hp", "permanent_max_hp",
   "apply_status", "remove_status", "remove_block",
-  "gain_qi", "draw_qi", "apply_lingering", "remove_lingering"
+  "gain_qi", "lose_qi", "draw_qi", "apply_lingering", "remove_lingering"
 ];
 const SCALED_SOURCES = ["SELF", "TARGET", "ALL_ENEMIES", "ALL_ALLIES"];
 const SCALED_METRICS = [
@@ -199,6 +200,7 @@ const EFFECT_FIELDS = {
   remove_block: [["amount", "optional-number"]],
   transfer_random_debuff: [["stacks", "optional-number"]],
   gain_qi: [["element", "element"], ["amount", "number"]],
+  lose_qi: [["element", "optional-element"], ["amount", "number"]],
   draw_qi: [["amount", "number"]],
   apply_lingering: [["lingeringId", "lingering"], ["stacks", "optional-number"]],
   remove_lingering: [["lingeringId", "lingering"], ["stacks", "optional-number"]],
@@ -223,6 +225,7 @@ function scaledEffectFields(effect) {
   const metric = typeof effect.metric === "string" ? effect.metric.trim().toUpperCase() : "";
   if (targetEffect === "apply_status" || targetEffect === "remove_status") fields.push(["statusId", "status"]);
   if (targetEffect === "gain_qi") fields.push(["element", "element"]);
+  if (targetEffect === "lose_qi") fields.push(["element", "optional-element"]);
   if (targetEffect === "apply_lingering" || targetEffect === "remove_lingering") fields.push(["lingeringId", "lingering"]);
   if (metric === "ELEMENT_QI") fields.push(["metricElement", "element"]);
   if (metric === "STATUS_STACKS") fields.push(["metricStatusId", "status"]);
@@ -453,11 +456,12 @@ function validateEffect(value, location, errors, opts = {}) {
   if (Object.prototype.hasOwnProperty.call(EFFECT_FIELDS, value.id)) {
     for (const [key, kind] of EFFECT_FIELDS[value.id]) {
       const param = value[key];
-      if ((kind === "optional-number" || kind === "optional-status" || kind === "optional-boolean" || kind === "optional-scaled-metric") && (param === undefined || param === null)) continue;
+      if ((kind === "optional-number" || kind === "optional-status" || kind === "optional-element" || kind === "optional-boolean" || kind === "optional-scaled-metric") && (param === undefined || param === null)) continue;
       if ((kind === "number" || kind === "optional-number") && (typeof param !== "number" || !Number.isFinite(param))) errors.push(`${location}.${key}: numeric parameter is required`);
       if ((kind === "text" || kind === "lingering" || kind === "status" || kind === "optional-status" || kind === "scaled-effect" || kind === "scaled-source" || kind === "scaled-metric") && (typeof param !== "string" || !param.trim())) errors.push(`${location}.${key}: non-empty string is required`);
       if (kind === "turn-phase" && (typeof param !== "string" || !TURN_PHASES.includes(param.trim().toUpperCase()))) errors.push(`${location}.${key}: choose ${TURN_PHASES.join(", ")}`);
       if (kind === "element" && (typeof param !== "string" || !ELEMENTS.includes(param.trim().toLowerCase()))) errors.push(`${location}.${key}: valid element is required`);
+      if (kind === "optional-element" && (typeof param !== "string" || (param.trim() !== "" && param.trim().toLowerCase() !== "random" && !ELEMENTS.includes(param.trim().toLowerCase())))) errors.push(`${location}.${key}: choose random or ${ELEMENTS.join(", ")}`);
     }
   }
   if (value.id === "scaled_effect") {
@@ -472,6 +476,9 @@ function validateEffect(value, location, errors, opts = {}) {
     }
     if (scaledEffect === "gain_qi" && (typeof value.element !== "string" || !ELEMENTS.includes(value.element.trim().toLowerCase()))) {
       errors.push(`${location}.element: valid element is required for gain_qi`);
+    }
+    if (scaledEffect === "lose_qi" && value.element !== undefined && value.element !== null && (typeof value.element !== "string" || (value.element.trim() !== "" && value.element.trim().toLowerCase() !== "random" && !ELEMENTS.includes(value.element.trim().toLowerCase())))) {
+      errors.push(`${location}.element: choose random or ${ELEMENTS.join(", ")}`);
     }
     if ((scaledEffect === "apply_lingering" || scaledEffect === "remove_lingering") && (typeof value.lingeringId !== "string" || !value.lingeringId.trim())) {
       errors.push(`${location}.lingeringId: non-empty string is required for ${scaledEffect}`);
@@ -915,10 +922,14 @@ function renderEffects(list, title, main, opts = {}) {
         const listId = `${kind}-${safeTitle}-${index}`;
         const control = kind === "lingering" && LINGERING_EFFECTS
           ? `<input data-param="${key}" aria-label="${escapeHtml(label)}" list="${escapeHtml(listId)}" value="${escapeHtml(current)}"><datalist id="${escapeHtml(listId)}">${LINGERING_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
-          : (kind === "status" || kind === "optional-status") && STATUS_EFFECTS
-          ? `<input data-param="${key}" aria-label="${escapeHtml(label)}" list="${escapeHtml(listId)}" value="${escapeHtml(current)}"><datalist id="${escapeHtml(listId)}">${STATUS_EFFECTS.map(id => `<option value="${escapeHtml(id)}"></option>`).join("")}</datalist>`
+          : kind === "status" && STATUS_EFFECTS
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(STATUS_EFFECTS, String(current))}</select>`
+          : kind === "optional-status" && STATUS_EFFECTS
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}"><option value=""${!current ? " selected" : ""}>(none)</option>${(current && !STATUS_EFFECTS.includes(String(current)) ? [String(current), ...STATUS_EFFECTS] : STATUS_EFFECTS).map(id => `<option value="${escapeHtml(id)}"${String(current) === id ? " selected" : ""}>${escapeHtml(id)}</option>`).join("")}</select>`
           : kind === "element"
           ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(ELEMENTS, String(current).toLowerCase())}</select>`
+          : kind === "optional-element"
+          ? `<select data-param="${key}" aria-label="${escapeHtml(label)}"><option value=""${!current || String(current).trim().toLowerCase() === "random" ? " selected" : ""}>Random</option>${ELEMENTS.map(el => `<option value="${escapeHtml(el)}"${String(current).trim().toLowerCase() === el ? " selected" : ""}>${escapeHtml(el)}</option>`).join("")}</select>`
           : kind === "turn-phase"
           ? `<select data-param="${key}" aria-label="${escapeHtml(label)}">${options(TURN_PHASES, String(current || "TURN_START").trim().toUpperCase())}</select>`
           : kind === "scaled-effect"
@@ -978,7 +989,7 @@ function renderEffects(list, title, main, opts = {}) {
       const updateParam = () => {
         const key = control.dataset.param;
         const kind = fields.find(field => field[0] === key)[1];
-        if ((kind === "optional-number" || kind === "optional-status" || kind === "optional-scaled-metric") && control.value === "") {
+        if ((kind === "optional-number" || kind === "optional-status" || kind === "optional-element" || kind === "optional-scaled-metric") && control.value === "") {
           delete list[index][key];
           if (key === "repeatMetric") delete list[index].repeatMultiplier;
         } else if (kind === "optional-boolean") {

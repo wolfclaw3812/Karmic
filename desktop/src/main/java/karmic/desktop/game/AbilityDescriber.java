@@ -196,6 +196,11 @@ public final class AbilityDescriber {
             case "gain_qi" -> text.f("effect.gain_qi",
                 "amount", (int) number(params.get("amount")),
                 "element", elementName(params.get("element")));
+            case "lose_qi" -> isRandomLoseQi(params)
+                ? text.f("effect.lose_qi_random", "amount", (int) number(params.get("amount")))
+                : text.f("effect.lose_qi",
+                    "amount", (int) number(params.get("amount")),
+                    "element", elementName(params.get("element")));
             case "apply_status", "remove_status" -> {
                 String status = String.valueOf(params.get("statusId"));
                 keywords.add(status);
@@ -285,6 +290,11 @@ public final class AbilityDescriber {
             case "gain_qi" -> text.f("effect.gain_qi",
                 "amount", Math.max(0, (int) Math.round(raw)),
                 "element", elementName(params.get("element")));
+            case "lose_qi" -> isRandomLoseQi(params)
+                ? text.f("effect.lose_qi_random", "amount", Math.max(0, (int) Math.round(raw)))
+                : text.f("effect.lose_qi",
+                    "amount", Math.max(0, (int) Math.round(raw)),
+                    "element", elementName(params.get("element")));
             case "apply_status", "remove_status" -> {
                 String status = String.valueOf(params.get("statusId"));
                 keywords.add(status);
@@ -306,6 +316,9 @@ public final class AbilityDescriber {
     private String describeScaledOriginal(String targetEffect, String source, String metric, Map<String, Object> params) {
         String effectLabel = switch (targetEffect) {
             case "gain_qi" -> text.f("scaled.effect.gain_qi", "element", elementName(params.get("element")));
+            case "lose_qi" -> isRandomLoseQi(params)
+                ? text.t("scaled.effect.lose_qi_random")
+                : text.f("scaled.effect.lose_qi", "element", elementName(params.get("element")));
             case "apply_status", "remove_status" -> text.f("scaled.effect." + targetEffect,
                 "status", text.keywordName(String.valueOf(params.get("statusId"))));
             case "apply_lingering", "remove_lingering" -> text.f("scaled.effect." + targetEffect,
@@ -510,6 +523,11 @@ public final class AbilityDescriber {
             }
             default -> null;
         };
+    }
+
+    private static boolean isRandomLoseQi(Map<String, Object> params) {
+        String raw = stringParam(params, "element");
+        return raw.isEmpty() || "random".equalsIgnoreCase(raw);
     }
 
     private static String stringParam(Map<String, Object> params, String key) {

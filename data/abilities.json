@@ -379,6 +379,44 @@
       "realm": 2
     },
     {
+      "id": "earth_4_gathered_sand",
+      "name": "Earth Art: Gathered Sand",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 5,
+          "element": "earth"
+        },
+        {
+          "kind": "ANY",
+          "amount": 2
+        }
+      ],
+      "targetingRules": [],
+      "effects": [
+        {
+          "id": "hybrid_lingering",
+          "trigger": "ON_TURN_START",
+          "stacks": 4,
+          "scaling": "FIXED",
+          "stackLoss": {
+            "kind": "NONE"
+          },
+          "effects": [
+            {
+              "id": "defend",
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "realm": 4,
+      "use_conditions": [
+        "once_per_turn"
+      ]
+    },
+    {
       "id": "earth_5_caldera",
       "name": "Earth Art: Caldera",
       "type": "ACTIVE",
@@ -918,6 +956,35 @@
       "realm": 2
     },
     {
+      "id": "fire_3_firewood",
+      "name": "Fire Art: Firewood",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 2,
+          "element": "fire"
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "direct_hp",
+          "amount": -12
+        },
+        {
+          "id": "draw_qi",
+          "amount": 4
+        }
+      ],
+      "realm": 3,
+      "use_conditions": [
+        "once_per_turn"
+      ]
+    },
+    {
       "id": "fire_3_infernal_conduit",
       "name": "Fire Art: Infernal Conduit",
       "type": "ACTIVE",
@@ -1246,7 +1313,9 @@
           "element": "metal"
         }
       ],
-      "targetingRules": [],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
       "effects": [
         {
           "id": "scaled_effect",
@@ -1276,7 +1345,13 @@
       "id": "metal_5_severing_zenith",
       "name": "Metal Art: Severing Zenith",
       "type": "ACTIVE",
-      "cost": [],
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 9,
+          "element": "metal"
+        }
+      ],
       "targetingRules": [
         "SELF"
       ],
@@ -1299,10 +1374,13 @@
           "amount": 20
         }
       ],
-      "realm": 5
+      "realm": 5,
+      "use_conditions": [
+        "once_per_turn"
+      ]
     },
     {
-      "id": "passive_1_generate_qi_start",
+      "id": "qi_1_generate_qi_start",
       "name": "Qi Storage",
       "type": "PASSIVE",
       "cost": [],
@@ -1316,84 +1394,6 @@
         }
       ],
       "realm": 1
-    },
-    {
-      "id": "passive_4_generate_qi_permanent",
-      "name": "Qi Cycle",
-      "type": "ACTIVE",
-      "cost": [],
-      "targetingRules": [
-        "SELF"
-      ],
-      "effects": [
-        {
-          "id": "hybrid_lingering",
-          "trigger": "ON_TURN_START",
-          "stacks": 1,
-          "scaling": "FIXED",
-          "stackLoss": {
-            "kind": "NONE"
-          },
-          "effects": [
-            {
-              "id": "draw_qi",
-              "amount": 2
-            }
-          ]
-        }
-      ],
-      "realm": 4
-    },
-    {
-      "id": "persistent_3_qi",
-      "name": "Qi-Gathering Formation",
-      "type": "ACTIVE",
-      "cost": [
-        {
-          "kind": "SINGLE_ELEMENT",
-          "amount": 1
-        },
-        {
-          "kind": "SINGLE_ELEMENT",
-          "amount": 1
-        },
-        {
-          "kind": "SINGLE_ELEMENT",
-          "amount": 1
-        },
-        {
-          "kind": "SINGLE_ELEMENT",
-          "amount": 1
-        },
-        {
-          "kind": "SINGLE_ELEMENT",
-          "amount": 1
-        }
-      ],
-      "targetingRules": [
-        "SELF"
-      ],
-      "effects": [
-        {
-          "id": "hybrid_lingering",
-          "trigger": "ON_TURN_START",
-          "stacks": 2,
-          "scaling": "FIXED",
-          "stackLoss": {
-            "kind": "NONE"
-          },
-          "effects": [
-            {
-              "id": "draw_qi",
-              "amount": 1
-            }
-          ]
-        }
-      ],
-      "use_conditions": [
-        "once_per_combat"
-      ],
-      "realm": 3
     },
     {
       "id": "qi_1_refresh",
@@ -1451,6 +1451,76 @@
         }
       ],
       "realm": 2
+    },
+    {
+      "id": "qi_3_persistent",
+      "name": "Qi-Gathering Formation",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 1
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 1
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "hybrid_lingering",
+          "trigger": "ON_TURN_START",
+          "stacks": 2,
+          "scaling": "FIXED",
+          "stackLoss": {
+            "kind": "NONE"
+          },
+          "effects": [
+            {
+              "id": "draw_qi",
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "use_conditions": [
+        "once_per_combat"
+      ],
+      "realm": 3
+    },
+    {
+      "id": "qi_4_generate_qi_permanent",
+      "name": "Qi Cycle",
+      "type": "ACTIVE",
+      "cost": [],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "hybrid_lingering",
+          "trigger": "ON_TURN_START",
+          "stacks": 1,
+          "scaling": "FIXED",
+          "stackLoss": {
+            "kind": "NONE"
+          },
+          "effects": [
+            {
+              "id": "draw_qi",
+              "amount": 2
+            }
+          ]
+        }
+      ],
+      "realm": 4
     },
     {
       "id": "random_2_attack",
@@ -1547,10 +1617,7 @@
         "category": "adamance",
         "trigger": "ON_COMBAT_COMPLETED",
         "amount": 1
-      },
-      "use_conditions": [
-        "once_per_turn"
-      ]
+      }
     },
     {
       "id": "spirit_1_floor",
@@ -1581,10 +1648,7 @@
         "trigger": "ON_NODE_COMPLETED",
         "amount": 1
       },
-      "realm": 1,
-      "use_conditions": [
-        "once_per_turn"
-      ]
+      "realm": 1
     },
     {
       "id": "spirit_1_node",
@@ -1919,6 +1983,33 @@
       "realm": 1
     },
     {
+      "id": "sword_2_focus",
+      "name": "Focus",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 1
+        }
+      ],
+      "targetingRules": [],
+      "effects": [
+        {
+          "id": "scaled_effect",
+          "effect": "apply_lingering",
+          "source": "SELF",
+          "metric": "TOTAL_QI",
+          "percent": 100,
+          "lingeringId": "next_attack_damage",
+          "targeting": "SELF",
+          "consumeMetric": true
+        }
+      ],
+      "use_conditions": [
+        "once_per_turn"
+      ]
+    },
+    {
       "id": "sword_2_grindstone",
       "name": "Grindstone",
       "type": "PASSIVE",
@@ -1944,6 +2035,155 @@
         }
       ],
       "realm": 2
+    },
+    {
+      "id": "sword_3_flower_storm",
+      "name": "Flowerstorm",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 4
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "guardbreak",
+          "stacks": 4
+        },
+        {
+          "id": "attack",
+          "amount": 3
+        },
+        {
+          "id": "attack",
+          "amount": 3
+        },
+        {
+          "id": "attack",
+          "amount": 3
+        },
+        {
+          "id": "attack",
+          "amount": 3
+        }
+      ],
+      "realm": 3
+    },
+    {
+      "id": "sword_4_grandeur",
+      "name": "Grandeur",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 6
+        }
+      ],
+      "targetingRules": [
+        "ALL_ENEMIES"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 2
+        },
+        {
+          "id": "attack",
+          "amount": 2
+        },
+        {
+          "id": "attack",
+          "amount": 2
+        },
+        {
+          "id": "attack",
+          "amount": 2
+        }
+      ],
+      "realm": 4
+    },
+    {
+      "id": "sword_5_sky_splitter",
+      "name": "Sky Splitter",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 7
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "attack",
+          "amount": 1
+        },
+        {
+          "id": "attack",
+          "amount": 1
+        },
+        {
+          "id": "attack",
+          "amount": 1
+        },
+        {
+          "id": "attack",
+          "amount": 1
+        },
+        {
+          "id": "attack",
+          "amount": 1
+        },
+        {
+          "id": "attack",
+          "amount": 1
+        },
+        {
+          "id": "attack",
+          "amount": 1
+        }
+      ],
+      "realm": 5
+    },
+    {
+      "id": "sword_sp_divine_light",
+      "name": "Divine Light",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 3
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 3
+        },
+        {
+          "kind": "SINGLE_ELEMENT",
+          "amount": 3
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "scaled_effect",
+          "effect": "attack",
+          "source": "SELF",
+          "metric": "ONE",
+          "percent": 100,
+          "repeatMetric": "ONE",
+          "repeatMultiplier": 9
+        }
+      ],
+      "realm": 5
     },
     {
       "id": "water_1_basic",
@@ -2350,6 +2590,47 @@
       "realm": 2
     },
     {
+      "id": "wood_4_entangling_vine",
+      "name": "Wood Art: Entangling Vine",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 4,
+          "element": "wood"
+        },
+        {
+          "kind": "ANY",
+          "amount": 2
+        }
+      ],
+      "targetingRules": [
+        "TARGET_ENEMY"
+      ],
+      "effects": [
+        {
+          "id": "hybrid_lingering",
+          "trigger": "ON_ABILITY_ACTIVATED",
+          "stacks": 4,
+          "scaling": "FIXED",
+          "stackLoss": {
+            "kind": "ON_TRIGGER",
+            "amount": 1
+          },
+          "effects": [
+            {
+              "id": "lose_qi",
+              "amount": 3
+            }
+          ]
+        }
+      ],
+      "realm": 4,
+      "use_conditions": [
+        "once_per_turn"
+      ]
+    },
+    {
       "id": "wood_5_thousand_boughs",
       "name": "Wood Art: Thousand Boughs",
       "type": "ACTIVE",
@@ -2441,66 +2722,38 @@
       "realm": 5
     },
     {
-      "id": "sword_2_focus",
-      "name": "Focus",
-      "type": "ACTIVE",
-      "cost": [
-        {
-          "kind": "ANY",
-          "amount": 1
-        }
-      ],
-      "targetingRules": [],
-      "effects": [
-        {
-          "id": "scaled_effect",
-          "effect": "apply_lingering",
-          "source": "SELF",
-          "metric": "TOTAL_QI",
-          "percent": 100,
-          "lingeringId": "next_attack_damage",
-          "targeting": "SELF",
-          "consumeMetric": true
-        }
-      ],
-      "use_conditions": [
-        "once_per_turn"
-      ]
-    },
-    {
-      "id": "earth_4_gathered_sand",
-      "name": "Earth Art: Gathered Sand",
+      "id": "wood_5_tree_of_life",
+      "name": "Wood Art: Tree of Life",
       "type": "ACTIVE",
       "cost": [
         {
           "kind": "ELEMENT",
-          "amount": 5,
-          "element": "earth"
-        },
-        {
-          "kind": "ANY",
-          "amount": 2
+          "amount": 8,
+          "element": "wood"
         }
       ],
-      "targetingRules": [],
+      "targetingRules": [
+        "SELF"
+      ],
       "effects": [
         {
           "id": "hybrid_lingering",
-          "trigger": "ON_TURN_START",
-          "stacks": 4,
-          "scaling": "FIXED",
+          "trigger": "ON_HEALED",
+          "stacks": 1,
+          "scaling": "PER_STACK",
           "stackLoss": {
             "kind": "NONE"
           },
           "effects": [
             {
-              "id": "defend",
-              "amount": 1
+              "id": "apply_status",
+              "statusId": "strength",
+              "stacks": 1
             }
           ]
         }
       ],
-      "realm": 4,
+      "realm": 5,
       "use_conditions": [
         "once_per_turn"
       ]

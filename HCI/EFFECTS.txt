@@ -1,0 +1,12 @@
+Implement the following to the ability editor, as well as to the engine.
+- hybrid effects, more flexible versions of lingering effects: an independent trigger(such as turn start or attack) that the lingering effect will be activated by, how many stacks the lingering effect gains, what conditions the lingering effect will lose stacks, and the standard immediate effects that will be activated by this lingering effect. 
+- a negative option for bonus effects: if the previous card did NOT have a certain substring in its ID, then activate the bonus effect
+- rework the concept of bonus effects: any standard effect should have an optional bonus condition. if the bonus condition is left empty, then the standard effect always activates. 
+- allow for new bonus conditions. You may copy all of the existing optional conditions from enemy AI. 
+
+Implement the following Lingering effects. 
+- Apply stacks of Poison to the enemy. (At the start of each turn, Poison deals 1 damage to the owner for each stack of Poison they have. Expires only at the end of combat.)
+- Apply stacks of Vulnerable to the enemy. (Takes increased Attack damage based on the value in variables.json, does not take increased effect damage or more direct health drain. Loses one stack at the end of each turn.)
+- Apply stacks of Weak to the enemy. (Deals decreased Attack damage based on the value in variables.json, does not deal decreased effect damage or less direct health drain. Loses one stack at the end of each turn.)
+- Transfer stacks of random debuffs to the enemy. (Choose a random debuff on the target. Reduce one stack of that debuff. Apply one stack of the chosen debuff to another target, who is on the opposing side of the original target. You may use atomic effects to make this work.)
+- Gain 1 Strength, which increases all Attack damage by 1 for the rest of combat. Each stack of Strength gives 1 more Attack damage. It does not affect any other effects. 

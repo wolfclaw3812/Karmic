@@ -734,7 +734,7 @@ public final class RunSession {
         }
         FloorMapGenerator.Node currentNode = currentFloorMap().findNode(currentNodeId)
             .orElseThrow(() -> new IllegalStateException("Missing current node: " + currentNodeId));
-        if (currentNode.category().isCombat()) {
+        if (currentNode.category() != null && currentNode.category().isCombat()) {
             NodeContent content = revealedNodeContent(currentNodeId)
                 .orElseThrow(() -> new IllegalStateException(
                     "Current combat node has no revealed content: " + currentNodeId
@@ -2304,7 +2304,7 @@ public final class RunSession {
                         "Pending reward offering is not valid in phase RESOLVING_NODE"
                     );
                 }
-                if (currentNode.category().isCombat()) {
+                if (currentNode.category() != null && currentNode.category().isCombat()) {
                     if (pendingTriggeredEnemyEncounter != null) {
                         throw new RunRestoreException(
                             "extraState.pendingTriggeredEnemyEncounterId",

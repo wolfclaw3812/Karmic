@@ -1924,4 +1924,60 @@ class CombatTurnAndDamageResolutionTest {
         session.activatePlayerAbility("repeat_thrice", 1);
         assertEquals(90, session.participant(1).currentHp());
     }
+
+    @Test
+    void loseQiSupportsSpecificElementAndRandomModeWithCappingAndScaledEffect() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability loseFire = new Ability(
+            "lose_fire", "Lose Fire", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("lose_qi", Map.of("element", "fire", "amount", 3)))
+        );
+        Ability loseRandom = new Ability(
+            "lose_random", "Lose Random", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("lose_qi", Map.of("amount", 2)))
+        );
+        Ability loseHalfTotal = new Ability(
+            "lose_half", "Lose Half", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.of("scaled_effect", Map.of(
+                "effect", "lose_qi",
+                "source", "SELF",
+                "metric", "TOTAL_QI",
+                "percent", 50
+            )))
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0,
+            List.of(loseFire, loseRandom, loseHalfTotal), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "Lose Qi Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(71L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // Give 2 FIRE, 2 WATER, 2 WOOD -> total 6.
+        session.player().qiPool().gain(Element.FIRE, 2);
+        session.player().qiPool().gain(Element.WATER, 2);
+        session.player().qiPool().gain(Element.WOOD, 2);
+
+        // 1. Specific element (fire, amount 3) caps at 2 FIRE -> 0 FIRE, total 4.
+        session.activatePlayerAbility("lose_fire", null);
+        assertEquals(0, session.player().qiPool().amount(Element.FIRE));
+        assertEquals(4, session.player().qiPool().total());
+
+        // 2. Random mode (amount 2) removes 2 Qi across remaining pools -> total 2.
+        session.activatePlayerAbility("lose_random", null);
+        assertEquals(2, session.player().qiPool().total());
+
+        // 3. Scaled lose_qi (50% of total 2 = 1) removes 1 random Qi -> total 1.
+        session.activatePlayerAbility("lose_half", null);
+        assertEquals(1, session.player().qiPool().total());
+    }
 }

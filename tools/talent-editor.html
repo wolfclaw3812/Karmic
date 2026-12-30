@@ -168,7 +168,7 @@ const EFFECT_SCHEMAS = {
   },
   add_passive_ability: {
     label: "Equip starting Passive ability",
-    preset: { id: "add_passive_ability", abilityId: "passive_1_generate_qi_start" },
+    preset: { id: "add_passive_ability", abilityId: "qi_1_generate_qi_start" },
     fields: [["abilityId", "passive-ability-id", "Passive Ability ID (equipped into a free passive slot, or queued as reward if full)"]]
   },
   grant_ability_reward: {
@@ -588,7 +588,7 @@ function makeFieldInput(value, key, kind) {
     wrap.style.gap = "4px";
     const input = document.createElement("input");
     input.setAttribute("list", isPassive ? "passiveAbilityIds" : "abilityIds");
-    input.placeholder = isPassive ? "e.g. passive_1_generate_qi_start" : "e.g. basic_1_attack";
+    input.placeholder = isPassive ? "e.g. qi_1_generate_qi_start" : "e.g. basic_1_attack";
     input.value = value[key] ?? "";
     const hint = document.createElement("div");
     hint.className = "muted";
