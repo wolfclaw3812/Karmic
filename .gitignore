@@ -1,10 +1,10 @@
 QUESTION.md
 question1.txt
-/build/
+build/
+bin/
 /.gradle/
 /saves/
 MESSAGE.md
 sigh.txt
 Specification Mod.pdf
 Specification.pdf
-/engine/src/test/**

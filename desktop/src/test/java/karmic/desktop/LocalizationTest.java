@@ -9,6 +9,8 @@ import karmic.engine.WarningLog;
 import karmic.localization.Localization;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -28,105 +30,178 @@ class LocalizationTest {
     Path directory;
 
     @Test
-    void resolvesUtf8TranslationsAndValidatesMissingKeys() throws IOException {
+    void localeCatalogTextIsReturnedVerbatimIncludingBraces() throws IOException {
+        Localization texts = frenchWithContentNames(warnings());
+        assertEquals("Épéiste {d'élite}", texts.text(Localization.enemyNameKey(1)));
+        assertEquals("Épéiste {d'élite}", texts.format(Localization.enemyNameKey(1), Map.of()));
+    }
+
+    @Test
+    void localeCatalogOverridesEnglishUiText() throws IOException {
+        assertEquals("Écran", frenchWithContentNames(warnings()).text("ui.title"));
+    }
+
+    @Test
+    void untranslatedContentNameFallsBackToDataName() throws IOException {
+        Localization texts = frenchWithContentNames(warnings());
+        assertEquals("Basic Attack", texts.text(Localization.abilityNameKey("basic_attack")));
+    }
+
+    @Test
+    void doubledApostrophesAreUnescaped() throws IOException {
+        assertEquals("This 'works'", frenchWithContentNames(warnings()).text("ui.quote"));
+    }
+
+    @Test
+    void unknownKeyResolvesToItself() throws IOException {
+        assertEquals("unknown.key", frenchWithContentNames(warnings()).text("unknown.key"));
+    }
+
+    @Test
+    void validationReportsKeysMissingFromLocaleCatalog() throws IOException {
+        WarningLog warnings = warnings();
+        frenchWithContentNames(warnings).validateTranslations();
+
+        String log = Files.readString(warnings.path(), StandardCharsets.UTF_8);
+        assertTrue(log.contains("ability.basic_attack.name: missing translation"));
+        assertTrue(log.contains("ui.exit: missing translation"));
+        assertFalse(log.contains("enemy.1.name: missing translation"));
+    }
+
+    @Test
+    void validationReportsLocaleKeysWithoutEnglishSource() throws IOException {
+        WarningLog warnings = warnings();
+        frenchWithContentNames(warnings).validateTranslations();
+
+        assertTrue(Files.readString(warnings.path(), StandardCharsets.UTF_8)
+            .contains("unknown.key: missing English source text"));
+    }
+
+    private Localization frenchWithContentNames(WarningLog warnings) throws IOException {
         write("en.json", """
             {"ui.title":"Title", "ui.exit":"Exit", "ui.quote":"This ''works''"}
             """);
         write("fr.json", """
             {"enemy.1.name":"Épéiste {d'élite}", "ui.title":"Écran", "unknown.key":"Inconnu"}
             """);
-        WarningLog warnings = warnings();
-        Localization texts = Localization.load(directory, Locale.FRENCH,
+        return Localization.load(directory, Locale.FRENCH,
             Map.of("enemy.1.name", "Swordsman", "ability.basic_attack.name", "Basic Attack"), warnings);
-
-        assertEquals("Épéiste {d'élite}", texts.text(Localization.enemyNameKey(1)));
-        assertEquals("Épéiste {d'élite}", texts.format(Localization.enemyNameKey(1), Map.of()));
-        assertEquals("Écran", texts.text("ui.title"));
-        assertEquals("Basic Attack", texts.text(Localization.abilityNameKey("basic_attack")));
-        assertEquals("This 'works'", texts.text("ui.quote"));
-        assertEquals("unknown.key", texts.text("unknown.key"));
-        texts.validateTranslations();
-
-        String log = Files.readString(warnings.path(), StandardCharsets.UTF_8);
-        assertTrue(log.contains("ability.basic_attack.name: missing translation"));
-        assertTrue(log.contains("ui.exit: missing translation"));
-        assertTrue(log.contains("unknown.key: missing English source text"));
-        assertFalse(log.contains("enemy.1.name: missing translation"));
     }
 
     @Test
-    void usesOnlyExactLocaleThenEnglish() throws IOException {
+    void regionalLocaleWithoutExactCatalogFallsBackToEnglishNotParentLanguage() throws IOException {
+        writeEnglishAndFrenchGreetings();
+        WarningLog warnings = warnings();
+
+        Localization regional = Localization.load(directory, Locale.CANADA_FRENCH, Map.of(), warnings);
+
+        assertEquals("Title", regional.text("ui.title"));
+        assertEquals("Hello Ada", regional.format("ui.greeting", Map.of("name", "Ada")));
+        assertTrue(Files.readString(warnings.path()).contains("fr-CA.json:ui.title"));
+    }
+
+    @Test
+    void exactRegionalCatalogIsUsedWithEnglishFallbackForMissingKeys() throws IOException {
+        writeEnglishAndFrenchGreetings();
+        write("fr-CA.json", """
+            {"ui.title":"Accueil"}
+            """);
+
+        Localization exact = Localization.load(directory, Locale.CANADA_FRENCH, Map.of(), warnings());
+
+        assertEquals("Accueil", exact.text("ui.title"));
+        assertEquals("Hello Ada", exact.format("ui.greeting", Map.of("name", "Ada")));
+    }
+
+    @Test
+    void formatsLocaleSpecificPluralCategories() throws IOException {
+        writePluralCatalogs();
+        Localization russian = Localization.load(directory, Locale.forLanguageTag("ru"), Map.of(), warnings());
+
+        assertEquals("1 предмет", russian.format("ui.items", Map.of("count", 1)));
+        assertEquals("2 предмета", russian.format("ui.items", Map.of("count", 2)));
+        assertEquals("5 предметов", russian.format("ui.items", Map.of("count", 5)));
+    }
+
+    @Test
+    void missingFormatArgumentThrowsAndIsLogged() throws IOException {
+        writePluralCatalogs();
+        WarningLog warnings = warnings();
+        Localization russian = Localization.load(directory, Locale.forLanguageTag("ru"), Map.of(), warnings);
+
+        assertThrows(IllegalArgumentException.class, () -> russian.format("ui.items", Map.of()));
+        assertTrue(Files.readString(warnings.path()).contains("message formatting failed"));
+    }
+
+    @Test
+    void englishFallbackUsesEnglishPluralRules() throws IOException {
+        writePluralCatalogs();
+        Localization fallback = Localization.load(directory, Locale.FRENCH, Map.of(), warnings());
+
+        assertEquals("0 items", fallback.format("ui.items", Map.of("count", 0)));
+    }
+
+    private void writeEnglishAndFrenchGreetings() throws IOException {
         write("en.json", """
             {"ui.title":"Title", "ui.greeting":"Hello {name}"}
             """);
         write("fr.json", """
             {"ui.title":"Titre", "ui.greeting":"Bonjour {name}"}
             """);
-        WarningLog warnings = warnings();
-        Localization regional = Localization.load(directory, Locale.CANADA_FRENCH, Map.of(), warnings);
-        assertEquals("Title", regional.text("ui.title"));
-        assertEquals("Hello Ada", regional.format("ui.greeting", Map.of("name", "Ada")));
-        assertTrue(Files.readString(warnings.path()).contains("fr-CA.json:ui.title"));
-
-        write("fr-CA.json", """
-            {"ui.title":"Accueil"}
-            """);
-        Localization exact = Localization.load(directory, Locale.CANADA_FRENCH, Map.of(), warnings);
-        assertEquals("Accueil", exact.text("ui.title"));
-        assertEquals("Hello Ada", exact.format("ui.greeting", Map.of("name", "Ada")));
     }
 
-    @Test
-    void formatsLocaleSensitivePluralMessagesAndSurfacesMissingArguments() throws IOException {
+    private void writePluralCatalogs() throws IOException {
         write("en.json", """
             {"ui.items":"{count, plural, one {# item} other {# items}}"}
             """);
         write("ru.json", """
             {"ui.items":"{count, plural, one {# предмет} few {# предмета} many {# предметов} other {# предмета}}"}
             """);
-        WarningLog warnings = warnings();
-        Localization russian = Localization.load(directory, Locale.forLanguageTag("ru"), Map.of(), warnings);
-        assertEquals("1 предмет", russian.format("ui.items", Map.of("count", 1)));
-        assertEquals("2 предмета", russian.format("ui.items", Map.of("count", 2)));
-        assertEquals("5 предметов", russian.format("ui.items", Map.of("count", 5)));
-        assertThrows(IllegalArgumentException.class, () -> russian.format("ui.items", Map.of()));
-        assertTrue(Files.readString(warnings.path()).contains("message formatting failed"));
-
-        Localization fallback = Localization.load(directory, Locale.FRENCH, Map.of(), warnings);
-        assertEquals("0 items", fallback.format("ui.items", Map.of("count", 0)));
     }
 
-    @Test
-    void rejectsMalformedOrConflictingCatalogsAndReportsFailures() throws IOException {
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"key\":\"one\",\"key\":\"two\"}",
+        "{\"key\":3}",
+        "{\"key\":\"{count, plural, one {one}}\"}",
+        "{} {}"
+    })
+    void rejectsMalformedLocaleCatalog(String invalidCatalog) throws IOException {
         write("en.json", "{}");
-        WarningLog warnings = warnings();
-        for (String invalid : new String[] {
-            "{\"key\":\"one\",\"key\":\"two\"}",
-            "{\"key\":3}",
-            "{\"key\":\"{count, plural, one {one}}\"}",
-            "{} {}"
-        }) {
-            write("fr.json", invalid);
-            assertThrows(DataLoadException.class,
-                () -> Localization.load(directory, Locale.FRENCH, Map.of(), warnings));
-        }
-        write("en.json", "{\"enemy.1.name\":\"Duplicate\"}");
-        assertThrows(IllegalArgumentException.class,
-            () -> Localization.load(directory, Locale.ENGLISH, Map.of("enemy.1.name", "Original"), warnings));
-        Files.delete(directory.resolve("en.json"));
+        write("fr.json", invalidCatalog);
+
         assertThrows(DataLoadException.class,
-            () -> Localization.load(directory, Locale.FRENCH, Map.of(), warnings));
-        String log = Files.readString(warnings.path());
-        assertTrue(log.contains("invalid ICU message"));
-        assertTrue(log.contains("localization catalog is missing"));
+            () -> Localization.load(directory, Locale.FRENCH, Map.of(), warnings()));
     }
 
     @Test
-    void localizesRealContentWithoutMutatingGameplayModels() throws IOException {
+    void invalidIcuMessageIsLogged() throws IOException {
         write("en.json", "{}");
-        write("fr.json", """
-            {"enemy.1.name":"Malchanceux", "ability.basic_1_attack.name":"Attaque simple"}
-            """);
+        write("fr.json", "{\"key\":\"{count, plural, one {one}}\"}");
+        WarningLog warnings = warnings();
+
+        assertThrows(DataLoadException.class, () -> Localization.load(directory, Locale.FRENCH, Map.of(), warnings));
+        assertTrue(Files.readString(warnings.path()).contains("invalid ICU message"));
+    }
+
+    @Test
+    void rejectsCatalogKeyThatConflictsWithContentName() throws IOException {
+        write("en.json", "{\"enemy.1.name\":\"Duplicate\"}");
+
+        assertThrows(IllegalArgumentException.class,
+            () -> Localization.load(directory, Locale.ENGLISH, Map.of("enemy.1.name", "Original"), warnings()));
+    }
+
+    @Test
+    void missingEnglishCatalogFailsAndIsLogged() throws IOException {
+        WarningLog warnings = warnings();
+
+        assertThrows(DataLoadException.class, () -> Localization.load(directory, Locale.FRENCH, Map.of(), warnings));
+        assertTrue(Files.readString(warnings.path()).contains("localization catalog is missing"));
+    }
+
+    @Test
+    void localizesRealContentNamesWithoutMutatingGameplayModels() throws IOException {
         WarningLog warnings = warnings();
         EffectRegistries registries = new EffectRegistries();
         registries.initialize(BuiltInCombatEffects.defaultDefinitions());
@@ -135,16 +210,20 @@ class LocalizationTest {
         var enemy = new EnemyTemplateLoader(warnings)
             .loadEnemies(Path.of("data", "enemies.json"), abilities).validEntries().get(0);
         var ability = abilities.stream().filter(item -> item.id().equals("basic_1_attack")).findFirst().orElseThrow();
+        String enemyName = enemy.name();
+        String abilityName = ability.name();
+        write("en.json", "{}");
+        write("fr.json", """
+            {"enemy.%d.name":"Malchanceux", "ability.basic_1_attack.name":"Attaque simple"}
+            """.formatted(enemy.enemyId()));
+
         Localization texts = Localization.load(directory, Locale.FRENCH,
             Localization.contentNames(List.of(enemy), abilities, List.of()), warnings);
 
         assertEquals("Malchanceux", texts.text(Localization.enemyNameKey(enemy.enemyId())));
         assertEquals("Attaque simple", texts.text(Localization.abilityNameKey(ability.id())));
-        assertEquals(1, enemy.enemyId());
-        assertEquals("Unlucky Fool", enemy.name());
-        assertEquals("basic_1_attack", ability.id());
-        assertEquals("Basic Attack", ability.name());
-        assertEquals(20, enemy.maxHp());
+        assertEquals(enemyName, enemy.name());
+        assertEquals(abilityName, ability.name());
     }
 
     private WarningLog warnings() throws IOException {

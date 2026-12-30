@@ -25,46 +25,61 @@ const enemyStartupWithCalls = enemyHtml.slice(
   enemyHtml.indexOf("</script>", enemyHtml.indexOf("async function loadProjectData("))
 );
 
+function readDataText(file) {
+  return fs.readFileSync(path.join(__dirname, "..", "data", file), "utf8");
+}
+
+function deferred() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release: value => release(value) };
+}
+
 function abilityContext(fetch) {
   const messages = [];
-  const context = {
+  return {
     fetch, messages, documentRevision: 0, docRoot: { abilities: [] }, selectedIndex: 0,
     isObject: value => value !== null && typeof value === "object" && !Array.isArray(value),
     setStatus: (message, kind) => messages.push({ message, kind }),
     alert: message => messages.push({ alert: message }),
     renderAll: () => messages.push({ rendered: true })
   };
+}
+
+async function runAbilityStartup(fetch) {
+  const context = abilityContext(fetch);
+  await vm.runInNewContext(abilityValidation + abilityStartup, context);
   return context;
 }
 
-test("ability startup loads the actual project document", async () => {
-  const data = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "abilities.json"), "utf8"));
-  const context = abilityContext(async url => {
+test("ability startup loads the project abilities.json", async () => {
+  const data = JSON.parse(readDataText("abilities.json"));
+  const context = await runAbilityStartup(async url => {
     assert.equal(url, "../data/abilities.json");
     return { ok: true, json: async () => data };
   });
-  await vm.runInNewContext(abilityValidation + abilityStartup, context);
   assert.deepEqual(context.docRoot, data);
   assert.match(context.messages[0].message, /Loaded project abilities/);
 });
 
-test("ability startup reports failure and does not replace newer edits", async () => {
-  const failed = abilityContext(async () => ({ ok: false, status: 500 }));
-  await vm.runInNewContext(abilityValidation + abilityStartup, failed);
-  assert.match(failed.messages[0].message, /not loaded/);
-  assert.match(failed.messages[1].alert, /HTTP 500/);
-  assert.match(failed.messages[1].alert, /Open abilities\.json.*data\\abilities\.json/);
-  assert.equal(failed.docRoot.abilities.length, 0);
+test("ability startup failure reports the HTTP status, guides file selection, and leaves the document empty", async () => {
+  const context = await runAbilityStartup(async () => ({ ok: false, status: 500 }));
+  assert.match(context.messages[0].message, /not loaded/);
+  assert.match(context.messages[1].alert, /HTTP 500/);
+  assert.match(context.messages[1].alert, /Open abilities\.json.*data\\abilities\.json/);
+  assert.equal(context.docRoot.abilities.length, 0);
+});
 
-  let release;
-  const waiting = abilityContext(() => new Promise(resolve => { release = resolve; }));
-  const pending = vm.runInNewContext(abilityValidation + abilityStartup, waiting);
-  waiting.documentRevision++;
-  waiting.docRoot.abilities.push({ id: "draft" });
-  release({ ok: true, json: async () => ({ abilities: [] }) });
+test("ability startup ignores a response that arrives after local edits", async () => {
+  const response = deferred();
+  const context = abilityContext(() => response.promise);
+  const pending = vm.runInNewContext(abilityValidation + abilityStartup, context);
+  context.documentRevision++;
+  context.docRoot.abilities.push({ id: "draft" });
+  response.release({ ok: true, json: async () => ({ abilities: [] }) });
   await pending;
-  assert.equal(waiting.docRoot.abilities[0].id, "draft");
-  assert.equal(waiting.messages.length, 0);
+  assert.equal(context.docRoot.abilities[0].id, "draft");
+  assert.equal(context.messages.length, 0);
 });
 
 test("enemy startup guides file selection when local reads are blocked", async () => {
@@ -87,7 +102,7 @@ test("enemy startup guides file selection when local reads are blocked", async (
   assert.match(alerts[1], /Open abilities\.json.*data\\abilities\.json/);
 });
 
-test("enemy startup loads both project documents when local reads are allowed", async () => {
+test("enemy startup loads the project enemies.json and abilities.json", async () => {
   const loaded = {};
   const context = {
     fetch: async url => ({
@@ -102,28 +117,32 @@ test("enemy startup loads both project documents when local reads are allowed", 
   };
   vm.runInNewContext(enemyStartupWithCalls, context);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(loaded.enemies, JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "enemies.json"), "utf8")));
-  assert.deepEqual(loaded.abilities, JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "abilities.json"), "utf8")));
+  assert.deepEqual(loaded.enemies, JSON.parse(readDataText("enemies.json")));
+  assert.deepEqual(loaded.abilities, JSON.parse(readDataText("abilities.json")));
   assert.equal(context.enemiesFileHandle, null);
 });
 
-test("enemy startup fetch helper reports errors and ignores stale responses", async () => {
-  let release;
-  const context = {
-    fetch: () => new Promise(resolve => { release = resolve; }),
-    current: 0, applied: [], errors: []
-  };
+function enemyFetchHelper(fetch) {
+  const context = { fetch, current: 0, applied: [], errors: [] };
   vm.runInNewContext(enemyStartup, context);
-  const pending = context.loadProjectData("enemies.json", 0, () => context.current,
+  context.load = revision => context.loadProjectData("enemies.json", revision, () => context.current,
     text => context.applied.push(text), error => context.errors.push(error.message));
+  return context;
+}
+
+test("enemy startup fetch helper ignores responses for a stale revision", async () => {
+  const response = deferred();
+  const context = enemyFetchHelper(() => response.promise);
+  const pending = context.load(0);
   context.current = 1;
-  release({ ok: true, text: async () => "old" });
+  response.release({ ok: true, text: async () => "old" });
   await pending;
   assert.deepEqual(context.applied, []);
+});
 
-  context.fetch = async () => ({ ok: false, status: 404 });
-  await context.loadProjectData("enemies.json", 1, () => context.current,
-    text => context.applied.push(text), error => context.errors.push(error.message));
+test("enemy startup fetch helper reports HTTP errors", async () => {
+  const context = enemyFetchHelper(async () => ({ ok: false, status: 404 }));
+  await context.load(0);
   assert.deepEqual(context.errors, ["HTTP 404"]);
 });
 
@@ -149,7 +168,8 @@ function reloadHarness(html, isAbility) {
   vm.runInContext(isAbility
     ? "renderAll = () => {}; renderSidebar = () => {}; refreshPreview = () => {};"
     : "renderAll = () => {};", context);
-  return { context, nodes, alerts, state };
+  const run = code => vm.runInContext(code, context);
+  return { context, nodes, alerts, state, run };
 }
 
 function mutableFile(name, text) {
@@ -164,137 +184,176 @@ function mutableFile(name, text) {
   return { handle, state };
 }
 
-test("ability reload rereads its handle, preserves selection, and protects dirty edits", async () => {
+// Makes the next getFile() wait until the returned release() is called with the file text.
+function pauseNextRead(file) {
+  const read = deferred();
+  file.handle.getFile = () => read.promise;
+  return text => read.release({ name: file.handle.name, text: async () => text });
+}
+
+function ability(id, name) {
+  return { id, name, type: "ACTIVE", cost: [], effects: ["attack"] };
+}
+
+async function openAbilityEditor(abilities) {
   const h = reloadHarness(abilityHtml, true);
-  const file = mutableFile("abilities.json", JSON.stringify({ abilities: [
-    { id: "one", name: "One", type: "ACTIVE", cost: [], effects: ["attack"] },
-    { id: "two", name: "Two", type: "ACTIVE", cost: [], effects: ["attack"] }
-  ] }));
+  const file = mutableFile("abilities.json", JSON.stringify({ abilities }));
   h.state.files.push(file.handle);
   await h.nodes.btnOpen.onclick();
-  vm.runInContext("selectedIndex = 1", h.context);
-  file.state.text = JSON.stringify({ abilities: [
-    { id: "two", name: "Updated", type: "ACTIVE", cost: [], effects: ["attack"] }
-  ] });
-  await h.nodes.btnReload.onclick();
-  assert.equal(vm.runInContext("docRoot.abilities[selectedIndex].name", h.context), "Updated");
-  assert.equal(vm.runInContext("fileHandle !== null", h.context), true);
+  return { h, file };
+}
 
-  vm.runInContext("dirty = true; docRoot.abilities[0].name = 'Draft'; documentRevision++", h.context);
+async function openDirtyAbilityEditor() {
+  const opened = await openAbilityEditor([ability("one", "One")]);
+  opened.h.run("dirty = true; docRoot.abilities[0].name = 'Draft'; documentRevision++");
+  return opened;
+}
+
+test("ability reload rereads the opened handle and keeps the selected ability by ID", async () => {
+  const { h, file } = await openAbilityEditor([ability("one", "One"), ability("two", "Two")]);
+  h.run("selectedIndex = 1");
+  file.state.text = JSON.stringify({ abilities: [ability("two", "Updated")] });
+  await h.nodes.btnReload.onclick();
+  assert.equal(h.run("docRoot.abilities[selectedIndex].name"), "Updated");
+  assert.equal(h.run("fileHandle !== null"), true);
+});
+
+test("ability reload keeps dirty edits when discarding is declined", async () => {
+  const { h } = await openDirtyAbilityEditor();
   h.state.confirm = false;
   await h.nodes.btnReload.onclick();
-  assert.equal(vm.runInContext("docRoot.abilities[0].name", h.context), "Draft");
-  h.state.confirm = true;
+  assert.equal(h.run("docRoot.abilities[0].name"), "Draft");
+});
+
+test("ability reload of an unparseable file alerts and keeps the document", async () => {
+  const { h, file } = await openDirtyAbilityEditor();
   file.state.text = "{";
   await h.nodes.btnReload.onclick();
-  assert.equal(vm.runInContext("docRoot.abilities[0].name", h.context), "Draft");
+  assert.equal(h.run("docRoot.abilities[0].name"), "Draft");
   assert.match(h.alerts.at(-1), /Could not reload abilities file/);
 });
 
-test("ability reload rejects stale reads and explains missing reusable handles", async () => {
-  const h = reloadHarness(abilityHtml, true);
-  const file = mutableFile("abilities.json", '{"abilities":[]}');
-  h.state.files.push(file.handle);
-  await h.nodes.btnOpen.onclick();
-  let release;
-  file.handle.getFile = () => new Promise(resolve => { release = resolve; });
+test("ability reload keeps edits made while the file is being read", async () => {
+  const { h, file } = await openAbilityEditor([]);
+  const release = pauseNextRead(file);
   const pending = h.nodes.btnReload.onclick();
-  vm.runInContext("docRoot.abilities.push({id:'draft'}); documentRevision++", h.context);
-  release({ name: "abilities.json", text: async () => '{"abilities":[]}' });
+  h.run("docRoot.abilities.push({id:'draft'}); documentRevision++");
+  release('{"abilities":[]}');
   await pending;
-  assert.equal(vm.runInContext("docRoot.abilities[0].id", h.context), "draft");
-  assert.match(h.alerts.at(-1), /current edits were kept/);
-  vm.runInContext("abilitySource = {reselect:true}", h.context);
-  await h.nodes.btnReload.onclick();
-  assert.match(h.alerts.at(-1), /Use Open abilities.json/);
-});
-
-test("enemy editor independently reloads its opened enemies and ability catalog", async () => {
-  const h = reloadHarness(enemyHtml, false);
-  const enemies = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "enemies.json"), "utf8"));
-  const enemyFile = mutableFile("enemies.json", JSON.stringify(enemies));
-  const abilityFile = mutableFile("abilities.json", '{"abilities":[{"id":"a","name":"Old","type":"ACTIVE"}]}');
-  h.state.files.push(enemyFile.handle, abilityFile.handle);
-  await h.nodes.btnOpenEnemies.onclick();
-  await h.nodes.btnOpenAbilities.onclick();
-  enemyFile.state.text = JSON.stringify({ ...enemies, enemies: enemies.enemies.map((enemy, index) =>
-    index === 0 ? { ...enemy, name: "Updated enemy" } : enemy) });
-  abilityFile.state.text = '{"abilities":[{"id":"a","name":"Updated ability","type":"ACTIVE"}]}';
-  await h.nodes.btnReloadAbilities.onclick();
-  assert.equal(vm.runInContext("abilityCatalog[0].name", h.context), "Updated ability");
-  await h.nodes.btnReloadEnemies.onclick();
-  assert.equal(vm.runInContext("docRoot.enemies[0].name", h.context), "Updated enemy");
-  assert.equal(vm.runInContext("enemiesFileHandle !== null", h.context), true);
-
-  vm.runInContext("docRoot.enemies[0].name = 'Draft'; enemiesDirty = true", h.context);
-  h.state.confirm = false;
-  await h.nodes.btnReloadEnemies.onclick();
-  assert.equal(vm.runInContext("docRoot.enemies[0].name", h.context), "Draft");
-  h.state.confirm = true;
-  enemyFile.state.text = "{";
-  await h.nodes.btnReloadEnemies.onclick();
-  assert.equal(vm.runInContext("docRoot.enemies[0].name", h.context), "Draft");
-  assert.match(h.alerts.at(-1), /Failed to parse JSON/);
-});
-
-test("reload can refetch project files and reports unavailable sources", async () => {
-  const h = reloadHarness(enemyHtml, false);
-  h.state.fetches["../data/abilities.json"] = '{"abilities":[{"id":"new","name":"New","type":"ACTIVE"}]}';
-  vm.runInContext("abilitiesSource = {url:'../data/abilities.json'}", h.context);
-  await h.nodes.btnReloadAbilities.onclick();
-  assert.equal(vm.runInContext("abilityCatalog[0].id", h.context), "new");
-  vm.runInContext("abilitiesSource = {reselect:true}", h.context);
-  await h.nodes.btnReloadAbilities.onclick();
-  assert.match(h.alerts.at(-1), /Use Open abilities.json/);
-});
-
-test("reload does not replace enemy edits made while a file is being read", async () => {
-  const h = reloadHarness(enemyHtml, false);
-  const enemies = fs.readFileSync(path.join(__dirname, "..", "data", "enemies.json"), "utf8");
-  const file = mutableFile("enemies.json", enemies);
-  h.state.files.push(file.handle);
-  await h.nodes.btnOpenEnemies.onclick();
-  let release;
-  file.handle.getFile = () => new Promise(resolve => { release = resolve; });
-  const pending = h.nodes.btnReloadEnemies.onclick();
-  vm.runInContext("docRoot.enemies[0].name = 'New draft'; enemiesDirty = true", h.context);
-  release({ name: "enemies.json", text: async () => enemies });
-  await pending;
-  assert.equal(vm.runInContext("docRoot.enemies[0].name", h.context), "New draft");
+  assert.equal(h.run("docRoot.abilities[0].id"), "draft");
   assert.match(h.alerts.at(-1), /current edits were kept/);
 });
 
-test("ability project reload reports read errors without replacing the document", async () => {
+test("ability reload without a reusable source tells the user to open the file", async () => {
   const h = reloadHarness(abilityHtml, true);
-  h.state.fetches["../data/abilities.json"] = '{"abilities":[{"id":"current","name":"Current","type":"ACTIVE","cost":[],"effects":["attack"]}]}';
-  vm.runInContext("abilitySource = {url:'../data/abilities.json'}", h.context);
+  h.run("abilitySource = {reselect:true}");
   await h.nodes.btnReload.onclick();
-  assert.equal(vm.runInContext("docRoot.abilities[0].id", h.context), "current");
+  assert.match(h.alerts.at(-1), /Use Open abilities.json/);
+});
+
+test("ability project reload reports fetch errors without replacing the document", async () => {
+  const h = reloadHarness(abilityHtml, true);
+  h.state.fetches["../data/abilities.json"] = JSON.stringify({ abilities: [ability("current", "Current")] });
+  h.run("abilitySource = {url:'../data/abilities.json'}");
+  await h.nodes.btnReload.onclick();
+  assert.equal(h.run("docRoot.abilities[0].id"), "current");
   delete h.state.fetches["../data/abilities.json"];
   await h.nodes.btnReload.onclick();
-  assert.equal(vm.runInContext("docRoot.abilities[0].id", h.context), "current");
+  assert.equal(h.run("docRoot.abilities[0].id"), "current");
   assert.match(h.alerts.at(-1), /Could not reload abilities file: offline/);
 });
 
-test("saving while an ability reload is pending keeps the saved draft", async () => {
+test("saving while an ability reload is pending keeps and writes the saved draft", async () => {
+  const original = JSON.stringify({ abilities: [{ id: "one", name: "Old", type: "ACTIVE", cost: [], effects: [{ id: "attack", amount: 3 }] }] });
   const h = reloadHarness(abilityHtml, true);
-  const file = mutableFile("abilities.json",
-    '{"abilities":[{"id":"one","name":"Old","type":"ACTIVE","cost":[],"effects":[{"id":"attack","amount":3}]}]}');
+  const file = mutableFile("abilities.json", original);
   h.state.files.push(file.handle);
   await h.nodes.btnOpen.onclick();
-  vm.runInContext("docRoot.abilities[0].name = 'Draft'; dirty = true; documentRevision++", h.context);
-  let release;
-  file.handle.getFile = () => new Promise(resolve => { release = resolve; });
+  h.run("docRoot.abilities[0].name = 'Draft'; dirty = true; documentRevision++");
+  const release = pauseNextRead(file);
   file.handle.createWritable = async () => ({
     write: async text => { file.state.text = text; },
     close: async () => {}
   });
   const pending = h.nodes.btnReload.onclick();
   await h.nodes.btnSave.onclick();
-  release({ name: "abilities.json", text: async () =>
-    '{"abilities":[{"id":"one","name":"Old","type":"ACTIVE","cost":[],"effects":[{"id":"attack","amount":3}]}]}' });
+  release(original);
   await pending;
-  assert.equal(vm.runInContext("docRoot.abilities[0].name", h.context), "Draft");
+  assert.equal(h.run("docRoot.abilities[0].name"), "Draft");
   assert.equal(JSON.parse(file.state.text).abilities[0].name, "Draft");
   assert.match(h.alerts.at(-1), /current edits were kept/);
+});
+
+async function openEnemyEditor() {
+  const h = reloadHarness(enemyHtml, false);
+  const enemiesText = readDataText("enemies.json");
+  const enemyFile = mutableFile("enemies.json", enemiesText);
+  const abilityFile = mutableFile("abilities.json", '{"abilities":[{"id":"a","name":"Old","type":"ACTIVE"}]}');
+  h.state.files.push(enemyFile.handle, abilityFile.handle);
+  await h.nodes.btnOpenEnemies.onclick();
+  await h.nodes.btnOpenAbilities.onclick();
+  return { h, enemyFile, abilityFile, enemies: JSON.parse(enemiesText) };
+}
+
+async function openDirtyEnemyEditor() {
+  const opened = await openEnemyEditor();
+  opened.h.run("docRoot.enemies[0].name = 'Draft'; enemiesDirty = true");
+  return opened;
+}
+
+test("enemy editor reloads its opened ability catalog", async () => {
+  const { h, abilityFile } = await openEnemyEditor();
+  abilityFile.state.text = '{"abilities":[{"id":"a","name":"Updated ability","type":"ACTIVE"}]}';
+  await h.nodes.btnReloadAbilities.onclick();
+  assert.equal(h.run("abilityCatalog[0].name"), "Updated ability");
+});
+
+test("enemy editor reloads its opened enemies file and keeps the handle", async () => {
+  const { h, enemyFile, enemies } = await openEnemyEditor();
+  enemyFile.state.text = JSON.stringify({ ...enemies, enemies: enemies.enemies.map((enemy, index) =>
+    index === 0 ? { ...enemy, name: "Updated enemy" } : enemy) });
+  await h.nodes.btnReloadEnemies.onclick();
+  assert.equal(h.run("docRoot.enemies[0].name"), "Updated enemy");
+  assert.equal(h.run("enemiesFileHandle !== null"), true);
+});
+
+test("enemy reload keeps dirty edits when discarding is declined", async () => {
+  const { h } = await openDirtyEnemyEditor();
+  h.state.confirm = false;
+  await h.nodes.btnReloadEnemies.onclick();
+  assert.equal(h.run("docRoot.enemies[0].name"), "Draft");
+});
+
+test("enemy reload of an unparseable file alerts and keeps the document", async () => {
+  const { h, enemyFile } = await openDirtyEnemyEditor();
+  enemyFile.state.text = "{";
+  await h.nodes.btnReloadEnemies.onclick();
+  assert.equal(h.run("docRoot.enemies[0].name"), "Draft");
+  assert.match(h.alerts.at(-1), /Failed to parse JSON/);
+});
+
+test("enemy reload keeps edits made while the file is being read", async () => {
+  const { h, enemyFile } = await openEnemyEditor();
+  const release = pauseNextRead(enemyFile);
+  const pending = h.nodes.btnReloadEnemies.onclick();
+  h.run("docRoot.enemies[0].name = 'New draft'; enemiesDirty = true");
+  release(readDataText("enemies.json"));
+  await pending;
+  assert.equal(h.run("docRoot.enemies[0].name"), "New draft");
+  assert.match(h.alerts.at(-1), /current edits were kept/);
+});
+
+test("enemy editor refetches its ability catalog from the project URL", async () => {
+  const h = reloadHarness(enemyHtml, false);
+  h.state.fetches["../data/abilities.json"] = '{"abilities":[{"id":"new","name":"New","type":"ACTIVE"}]}';
+  h.run("abilitiesSource = {url:'../data/abilities.json'}");
+  await h.nodes.btnReloadAbilities.onclick();
+  assert.equal(h.run("abilityCatalog[0].id"), "new");
+});
+
+test("enemy editor ability reload without a reusable source tells the user to open the file", async () => {
+  const h = reloadHarness(enemyHtml, false);
+  h.run("abilitiesSource = {reselect:true}");
+  await h.nodes.btnReloadAbilities.onclick();
+  assert.match(h.alerts.at(-1), /Use Open abilities.json/);
 });

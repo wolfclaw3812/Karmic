@@ -255,6 +255,7 @@
   "scaled.metric.positive_status_stacks": "正面状态总层数",
   "scaled.metric.negative_status_stacks": "负面状态总层数",
   "scaled.metric.lingering_stacks": "{effect}层数",
+  "scaled.metric.one": "1",
   "inspect.reserved": "预留给后续内容",
   "keyword.poison.name": "中毒",
   "keyword.poison.desc": "回合开始时，每层造成 1 点伤害，无视护盾，不会衰减。",

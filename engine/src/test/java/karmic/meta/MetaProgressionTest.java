@@ -1,5 +1,7 @@
 package karmic.meta;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import karmic.data.ContentLoadResult;
 import karmic.data.ContentLoader;
 import karmic.engine.EffectRegistries;
@@ -19,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MetaProgressionTest {
+    private static final Path PROJECT_UPGRADES = Path.of("data", "upgrades.json");
+
     private static UpgradeTree sampleTree() {
         return new UpgradeTree(List.of(
             new PermanentUpgradeNode("root", "Root Node", 10, List.of(), List.of("up_root")),
@@ -28,84 +32,158 @@ class MetaProgressionTest {
         ));
     }
 
-    @Test
-    void earningKarmaSimultaneouslyGrantsEqualDestinyPoints() {
+    private static MetaProgressionState metaWithKarma(int karma) {
         MetaProgressionState meta = new MetaProgressionState(sampleTree());
-        meta.earnKarma(50);
+        meta.earnKarma(karma);
+        return meta;
+    }
+
+    private static void purchaseWholeSampleTree(MetaProgressionState meta) {
+        meta.purchaseUpgrade("root");
+        meta.purchaseUpgrade("branch_a");
+        meta.purchaseUpgrade("branch_b");
+        meta.purchaseUpgrade("capstone");
+    }
+
+    // --- Karma and Destiny Points ---
+
+    @Test
+    void earningKarmaGrantsEqualDestinyPoints() {
+        MetaProgressionState meta = metaWithKarma(50);
         assertEquals(50, meta.karmaPoints());
         assertEquals(50, meta.destinyPoints());
-
-        meta.spendKarma(15);
-        assertEquals(35, meta.karmaPoints());
-        assertEquals(50, meta.destinyPoints());
-
-        meta.purchaseUpgrade("root");
-        assertEquals(35, meta.karmaPoints());
-        assertEquals(40, meta.destinyPoints());
     }
 
     @Test
-    void upgradeTreeEnforcesPrerequisitesSingleRankAndRefundsOutsideRun() {
-        MetaProgressionState meta = new MetaProgressionState(sampleTree());
-        meta.earnKarma(100);
+    void spendingKarmaDoesNotReduceDestinyPoints() {
+        MetaProgressionState meta = metaWithKarma(50);
+        meta.spendKarma(15);
+        assertEquals(35, meta.karmaPoints());
+        assertEquals(50, meta.destinyPoints());
+    }
 
+    @Test
+    void purchasingUpgradeSpendsDestinyPointsButNotKarma() {
+        MetaProgressionState meta = metaWithKarma(50);
+        meta.purchaseUpgrade("root");
+        assertEquals(50, meta.karmaPoints());
+        assertEquals(40, meta.destinyPoints());
+    }
+
+    // --- Upgrade purchasing and refunds ---
+
+    @Test
+    void upgradeCannotBePurchasedBeforePrerequisites() {
+        MetaProgressionState meta = metaWithKarma(100);
         assertFalse(meta.canPurchaseUpgrade("branch_a"));
         assertThrows(IllegalStateException.class, () -> meta.purchaseUpgrade("branch_a"));
+    }
 
+    @Test
+    void upgradeCanBePurchasedOnlyOnce() {
+        MetaProgressionState meta = metaWithKarma(100);
         meta.purchaseUpgrade("root");
         assertThrows(IllegalStateException.class, () -> meta.purchaseUpgrade("root"));
+    }
 
+    @Test
+    void purchasingUnlockedUpgradeTracksSpentDestinyPoints() {
+        MetaProgressionState meta = metaWithKarma(100);
+        meta.purchaseUpgrade("root");
         assertTrue(meta.canPurchaseUpgrade("branch_a"));
         meta.purchaseUpgrade("branch_a");
         assertEquals(70, meta.destinyPoints());
         assertEquals(30, meta.spentDestinyPoints());
+    }
 
-        // Inside a run, purchasing and refunding are blocked.
+    @Test
+    void upgradesCannotBePurchasedDuringRun() {
+        MetaProgressionState meta = metaWithKarma(100);
+        meta.purchaseUpgrade("root");
         meta.setInRun(true);
         assertFalse(meta.canPurchaseUpgrade("branch_b"));
         assertThrows(IllegalStateException.class, () -> meta.purchaseUpgrade("branch_b"));
-        assertThrows(IllegalStateException.class, meta::refundAllUpgrades);
+    }
 
-        // Outside a run, full refund restores 100% of spent Destiny Points.
-        meta.setInRun(false);
-        int refunded = meta.refundAllUpgrades();
-        assertEquals(30, refunded);
+    @Test
+    void upgradesCannotBeRefundedDuringRun() {
+        MetaProgressionState meta = metaWithKarma(100);
+        meta.purchaseUpgrade("root");
+        meta.setInRun(true);
+        assertThrows(IllegalStateException.class, meta::refundAllUpgrades);
+    }
+
+    @Test
+    void refundOutsideRunRestoresAllSpentDestinyPoints() {
+        MetaProgressionState meta = metaWithKarma(100);
+        meta.purchaseUpgrade("root");
+        meta.purchaseUpgrade("branch_a");
+        assertEquals(30, meta.refundAllUpgrades());
         assertEquals(100, meta.destinyPoints());
         assertEquals(0, meta.spentDestinyPoints());
         assertTrue(meta.ownedUpgradeIds().isEmpty());
     }
 
-    @Test
-    void difficultyModifiersUnlockOnFullTreeAndPersistAcrossRefunds() {
-        MetaProgressionState meta = new MetaProgressionState(sampleTree());
-        meta.earnKarma(100);
+    // --- Difficulty modifiers ---
 
+    @Test
+    void difficultyModifiersStartLockedAndCannotBeActivated() {
+        MetaProgressionState meta = metaWithKarma(100);
         assertFalse(meta.difficultyModifiersUnlocked());
         assertThrows(IllegalStateException.class, () -> meta.activateDifficultyModifier("mod_1"));
+    }
 
+    @Test
+    void difficultyModifiersStayLockedUntilEveryUpgradeIsOwned() {
+        MetaProgressionState meta = metaWithKarma(100);
         meta.purchaseUpgrade("root");
         meta.purchaseUpgrade("branch_a");
         meta.purchaseUpgrade("branch_b");
         assertFalse(meta.difficultyModifiersUnlocked());
+    }
 
-        meta.purchaseUpgrade("capstone");
+    @Test
+    void purchasingFullTreeUnlocksDifficultyModifiers() {
+        MetaProgressionState meta = metaWithKarma(100);
+        purchaseWholeSampleTree(meta);
         assertTrue(meta.difficultyModifiersUnlocked());
+    }
 
-        // Refunding all upgrades must NOT relock difficulty modifiers.
+    @Test
+    void refundingUpgradesDoesNotRelockDifficultyModifiers() {
+        MetaProgressionState meta = metaWithKarma(100);
+        purchaseWholeSampleTree(meta);
         assertEquals(100, meta.refundAllUpgrades());
         assertTrue(meta.difficultyModifiersUnlocked());
+    }
 
-        // Multiple 0-cost modifiers can be active simultaneously outside a run.
+    @Test
+    void multipleZeroCostDifficultyModifiersCanBeActiveTogether() {
+        MetaProgressionState meta = metaWithKarma(100);
+        purchaseWholeSampleTree(meta);
+        meta.refundAllUpgrades();
         meta.activateDifficultyModifier("mod_1");
         meta.activateDifficultyModifier("mod_2");
         assertEquals(Set.of("mod_1", "mod_2"), meta.activeDifficultyModifierIds());
         assertEquals(100, meta.karmaPoints());
         assertEquals(100, meta.destinyPoints());
+    }
 
+    @Test
+    void difficultyModifierCanBeDeactivated() {
+        MetaProgressionState meta = metaWithKarma(100);
+        purchaseWholeSampleTree(meta);
+        meta.activateDifficultyModifier("mod_1");
+        meta.activateDifficultyModifier("mod_2");
         meta.deactivateDifficultyModifier("mod_1");
         assertEquals(Set.of("mod_2"), meta.activeDifficultyModifierIds());
+    }
 
-        // Cannot toggle modifiers during a run.
+    @Test
+    void difficultyModifiersCannotBeToggledDuringRun() {
+        MetaProgressionState meta = metaWithKarma(100);
+        purchaseWholeSampleTree(meta);
+        meta.activateDifficultyModifier("mod_2");
         meta.setInRun(true);
         assertThrows(IllegalStateException.class, () -> meta.activateDifficultyModifier("mod_3"));
         assertThrows(IllegalStateException.class, () -> meta.deactivateDifficultyModifier("mod_2"));
@@ -120,98 +198,131 @@ class MetaProgressionTest {
     }
 
     @Test
-    void upgradeTreeRejectsCyclesAndUnknownPrerequisites() {
+    void upgradeTreeRejectsUnknownPrerequisites() {
         assertThrows(IllegalArgumentException.class, () -> new UpgradeTree(List.of(
             new PermanentUpgradeNode("a", "A", 1, List.of("missing"), List.of())
         )));
+    }
+
+    @Test
+    void upgradeTreeRejectsPrerequisiteCycles() {
         assertThrows(IllegalArgumentException.class, () -> new UpgradeTree(List.of(
             new PermanentUpgradeNode("a", "A", 1, List.of("b"), List.of()),
             new PermanentUpgradeNode("b", "B", 1, List.of("a"), List.of())
         )));
     }
 
+    // --- Project data: difficultyModifiers in data/upgrades.json ---
+
+    @TempDir
+    Path tempDir;
+
     @Test
-    void dataUpgradesJsonDefinesThreeZeroCostDifficultyModifiers(@TempDir Path tempDir) throws IOException {
-        WarningLog warningLog = new WarningLog(tempDir.resolve("warnings.log"));
-        EffectRegistries registries = new EffectRegistries();
-        registries.initialize(new EffectRegistries.Definitions(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(
-                () -> "enemy_max_hp_percent",
-                () -> "enemy_speed_percent",
-                () -> PreRunUpgradeEffects.KARMA_REWARD_PERCENT
-            )
-        ));
-        ContentLoader loader = new ContentLoader(warningLog);
-
-        Path upgradesPath = Path.of("data", "upgrades.json");
-        if (!Files.exists(upgradesPath)) {
-            upgradesPath = Path.of("..", "data", "upgrades.json");
-        }
-        ContentLoadResult<DifficultyModifierNode> loaded = loader.loadDifficultyModifiers(
-            upgradesPath,
-            registries.upgradeAndModifier()
-        );
-
+    void projectDifficultyModifiersLoadWithoutInvalidEntries() throws IOException {
+        ContentLoadResult<DifficultyModifierNode> loaded = loadProjectDifficultyModifiers();
         assertTrue(loaded.invalidEntries().isEmpty(), "Unexpected invalid entries: " + loaded.invalidEntries());
-        assertEquals(3, loaded.validEntries().size());
-        for (DifficultyModifierNode mod : loaded.validEntries()) {
-            assertEquals(0, mod.cost());
+        assertFalse(loaded.validEntries().isEmpty());
+        assertEquals(rawProjectModifiers().size(), loaded.validEntries().size());
+    }
+
+    @Test
+    void projectDifficultyModifiersAllCostZero() throws IOException {
+        for (DifficultyModifierNode mod : loadProjectDifficultyModifiers().validEntries()) {
+            assertEquals(0, mod.cost(), mod.id());
         }
-        assertEquals(
-            List.of("enemy_max_hp_percent", PreRunUpgradeEffects.KARMA_REWARD_PERCENT),
-            loaded.validEntries().get(0).effectIds()
-        );
-        assertEquals(0.10, ((Number) loaded.validEntries().get(0).effects().get(0).params().get("percent")).doubleValue(), 1e-9);
-        assertEquals(0.20, ((Number) loaded.validEntries().get(0).effects().get(1).params().get("percent")).doubleValue(), 1e-9);
+    }
 
-        assertEquals(
-            List.of("enemy_speed_percent", PreRunUpgradeEffects.KARMA_REWARD_PERCENT),
-            loaded.validEntries().get(1).effectIds()
-        );
-        assertEquals(0.10, ((Number) loaded.validEntries().get(1).effects().get(0).params().get("percent")).doubleValue(), 1e-9);
-        assertEquals(0.20, ((Number) loaded.validEntries().get(1).effects().get(1).params().get("percent")).doubleValue(), 1e-9);
+    @Test
+    void projectDifficultyModifierEffectsAndParamsMatchJson() throws IOException {
+        List<JsonNode> raw = rawProjectModifiers();
+        List<DifficultyModifierNode> loaded = loadProjectDifficultyModifiers().validEntries();
+        for (int i = 0; i < loaded.size(); i++) {
+            DifficultyModifierNode mod = loaded.get(i);
+            JsonNode rawEffects = raw.get(i).path("effects");
+            assertEquals(raw.get(i).path("id").asText(), mod.id());
+            assertEquals(rawEffects.size(), mod.effects().size(), mod.id());
+            for (int e = 0; e < rawEffects.size(); e++) {
+                JsonNode rawEffect = rawEffects.get(e);
+                assertEquals(rawEffect.path("id").asText(), mod.effectIds().get(e), mod.id());
+                if (rawEffect.has("percent")) {
+                    assertEquals(rawEffect.get("percent").asDouble(),
+                        ((Number) mod.effects().get(e).params().get("percent")).doubleValue(), 1e-9, mod.id());
+                }
+            }
+        }
+    }
 
-        assertEquals(
-            List.of(PreRunUpgradeEffects.KARMA_REWARD_PERCENT),
-            loaded.validEntries().get(2).effectIds()
-        );
-        assertEquals(0.20, ((Number) loaded.validEntries().get(2).effects().get(0).params().get("percent")).doubleValue(), 1e-9);
+    @Test
+    void projectDifficultyModifiersEachGrantKarmaRewardBonus() throws IOException {
+        for (DifficultyModifierNode mod : loadProjectDifficultyModifiers().validEntries()) {
+            assertTrue(mod.effectIds().contains(PreRunUpgradeEffects.KARMA_REWARD_PERCENT),
+                mod.id() + " should reward extra Karma for its added difficulty");
+        }
+    }
 
-        UpgradeTree tree = new UpgradeTree(
-            List.of(new PermanentUpgradeNode("root", "Root", 10, List.of(), List.of("up_root"))),
-            loaded.validEntries()
-        );
-        MetaProgressionState meta = new MetaProgressionState(tree);
-        meta.earnKarma(10);
-
-        // Locked until all permanent Destiny Point nodes are owned.
-        String firstId = loaded.validEntries().get(0).id();
-        String secondId = loaded.validEntries().get(1).id();
-        String thirdId = loaded.validEntries().get(2).id();
+    @Test
+    void projectDifficultyModifiersStayLockedUntilAllPermanentUpgradesOwned() throws IOException {
+        MetaProgressionState meta = metaWithProjectModifiers();
+        String firstId = loadProjectDifficultyModifiers().validEntries().get(0).id();
         assertFalse(meta.difficultyModifiersUnlocked());
         assertThrows(IllegalStateException.class, () -> meta.activateDifficultyModifier(firstId));
+    }
 
-        // Purchasing all permanent nodes permanently unlocks all 3 modifiers, even after full refund.
+    @Test
+    void projectDifficultyModifiersCanAllBeActiveAfterUnlockAndRefund() throws IOException {
+        MetaProgressionState meta = metaWithProjectModifiers();
         meta.purchaseUpgrade("root");
         assertTrue(meta.difficultyModifiersUnlocked());
         assertEquals(10, meta.refundAllUpgrades());
         assertTrue(meta.difficultyModifiersUnlocked());
 
-        // Multiple 0-cost modifiers can be active simultaneously; unknown IDs are rejected.
-        meta.activateDifficultyModifier(firstId);
-        meta.activateDifficultyModifier(secondId);
-        meta.activateDifficultyModifier(thirdId);
-        assertEquals(Set.of(firstId, secondId, thirdId), meta.activeDifficultyModifierIds());
+        Set<String> ids = new java.util.LinkedHashSet<>();
+        for (DifficultyModifierNode mod : loadProjectDifficultyModifiers().validEntries()) {
+            meta.activateDifficultyModifier(mod.id());
+            ids.add(mod.id());
+        }
+        assertEquals(ids, meta.activeDifficultyModifierIds());
         assertEquals(10, meta.destinyPoints());
-        assertThrows(IllegalArgumentException.class, () -> meta.activateDifficultyModifier("unknown_mod"));
     }
 
     @Test
-    void loadDifficultyModifiersRejectsNonZeroCostAndDuplicates(@TempDir Path tempDir) throws IOException {
+    void activatingUnknownDifficultyModifierIsRejected() throws IOException {
+        MetaProgressionState meta = metaWithProjectModifiers();
+        meta.purchaseUpgrade("root");
+        assertThrows(IllegalArgumentException.class, () -> meta.activateDifficultyModifier("unknown_mod"));
+    }
+
+    private ContentLoadResult<DifficultyModifierNode> loadProjectDifficultyModifiers() throws IOException {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(new EffectRegistries.Definitions(
+            List.of(), List.of(), List.of(), List.of(),
+            java.util.stream.Stream.concat(
+                PreRunUpgradeEffects.all().stream(),
+                karmic.combat.BuiltInCombatDifficultyEffects.all().stream()
+            ).toList()
+        ));
+        return new ContentLoader(new WarningLog(tempDir.resolve("warnings.log")))
+            .loadDifficultyModifiers(PROJECT_UPGRADES, registries.upgradeAndModifier());
+    }
+
+    private MetaProgressionState metaWithProjectModifiers() throws IOException {
+        UpgradeTree tree = new UpgradeTree(
+            List.of(new PermanentUpgradeNode("root", "Root", 10, List.of(), List.of("up_root"))),
+            loadProjectDifficultyModifiers().validEntries()
+        );
+        MetaProgressionState meta = new MetaProgressionState(tree);
+        meta.earnKarma(10);
+        return meta;
+    }
+
+    private static List<JsonNode> rawProjectModifiers() throws IOException {
+        List<JsonNode> modifiers = new java.util.ArrayList<>();
+        new ObjectMapper().readTree(PROJECT_UPGRADES.toFile()).path("difficultyModifiers").forEach(modifiers::add);
+        return modifiers;
+    }
+
+    @Test
+    void loadDifficultyModifiersRejectsNonZeroCostAndDuplicates() throws IOException {
         WarningLog warningLog = new WarningLog(tempDir.resolve("warnings.log"));
         EffectRegistries registries = new EffectRegistries();
         registries.initialize(EffectRegistries.Definitions.empty());

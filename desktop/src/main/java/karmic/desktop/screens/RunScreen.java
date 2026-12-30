@@ -247,7 +247,7 @@ public final class RunScreen extends BaseScreen {
     private void resumeNode() {
         Node node = run.currentFloorMap().findNode(run.currentNodeId()).orElseThrow();
         boolean triggered = run.pendingTriggeredEnemyEncounter().isPresent();
-        if (node.category().isCombat() || triggered) {
+        if ((node.category() != null && node.category().isCombat()) || triggered) {
             try {
                 CombatSession combat = ctx.bootstrap().createCombatSession(run);
                 app.showCombat(combat);

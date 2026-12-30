@@ -1115,7 +1115,7 @@ public final class RunSession {
             .orElseThrow(() -> new IllegalStateException("Missing current node: " + currentNodeId));
         boolean triggeredFromEncounter = isCurrentEncounterNode(node)
             && pendingTriggeredEnemyEncounter != null;
-        if (!node.category().isCombat() && !triggeredFromEncounter) {
+        if ((node.category() == null || !node.category().isCombat()) && !triggeredFromEncounter) {
             throw new IllegalStateException(
                 "Current node '" + currentNodeId + "' is " + node.category() + ", not COMBAT or BOSS"
             );
