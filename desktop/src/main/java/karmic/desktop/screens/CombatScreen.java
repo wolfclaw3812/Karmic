@@ -22,6 +22,7 @@ import karmic.combat.EnemyEncounterModels.CombatSide;
 import karmic.desktop.KarmicDesktopApp;
 import karmic.desktop.game.AbilityDescriber.LiveContext;
 import karmic.desktop.game.AttackEstimator;
+import karmic.desktop.game.CombatSandboxConfig;
 import karmic.desktop.game.QiPaymentPlanner;
 import karmic.desktop.game.TurnOrderPreview;
 import karmic.desktop.settings.GameSettings;
@@ -59,6 +60,7 @@ public final class CombatScreen extends BaseScreen {
 
     final CombatSession combat;
     private final RunSession run;
+    private final CombatSandboxConfig sandboxConfig;
     private final Group arena = new Group();
     private final Map<Integer, Vector2> spriteCenters = new HashMap<>();
     private final Map<Integer, PlaceholderBox> sprites = new HashMap<>();
@@ -73,6 +75,26 @@ public final class CombatScreen extends BaseScreen {
         super(app);
         this.combat = combat;
         this.run = app.context().requireRun();
+        this.sandboxConfig = null;
+    }
+
+    public CombatScreen(KarmicDesktopApp app, CombatSession combat, CombatSandboxConfig sandboxConfig) {
+        super(app);
+        this.combat = combat;
+        this.run = null;
+        this.sandboxConfig = sandboxConfig;
+    }
+
+    private boolean isSandbox() {
+        return sandboxConfig != null;
+    }
+
+    private int activeCapacity() {
+        return isSandbox() ? sandboxConfig.realm().activeSlots() : run.abilityLoadout().activeCapacity();
+    }
+
+    private int passiveCapacity() {
+        return isSandbox() ? sandboxConfig.realm().passiveSlots() : run.abilityLoadout().passiveCapacity();
     }
 
     @Override
@@ -119,7 +141,11 @@ public final class CombatScreen extends BaseScreen {
         timelineEntries.clear();
         CombatSnapshot snapshot = combat.snapshot();
         ParticipantSnapshot player = find(snapshot, 0);
-        arena.addActor(RunHud.topBar(this, run, player.currentHp(), player.maxHp(), () -> MapView.openOverlay(this, run)));
+        if (isSandbox()) {
+            arena.addActor(sandboxTopBar(player));
+        } else {
+            arena.addActor(RunHud.topBar(this, run, player.currentHp(), player.maxHp(), () -> MapView.openOverlay(this, run)));
+        }
         addSpeedBar();
         addTimeline(snapshot);
         addCombatant(player, 300, 560, SPRITE_PLAYER_W, SPRITE_PLAYER_H, 320);
@@ -336,7 +362,7 @@ public final class CombatScreen extends BaseScreen {
             if (i < actives.size()) {
                 arena.addActor(activeTile(actives.get(i), i, x, y, playerTurn));
             } else {
-                PlaceholderBox empty = kit.box(i < run.abilityLoadout().activeCapacity() ? t("loadout.empty") : t("loadout.locked"))
+                PlaceholderBox empty = kit.box(i < activeCapacity() ? t("loadout.empty") : t("loadout.locked"))
                     .fill(UiSkin.PANEL_LIGHT);
                 empty.setBounds(x, y, 160, 136);
                 arena.addActor(empty);
@@ -354,7 +380,7 @@ public final class CombatScreen extends BaseScreen {
                 Ability passive = passives.get(i);
                 tile = AbilityViews.tile(this, passive, () -> liveContext(passive), true);
             } else {
-                tile = kit.box(i < run.abilityLoadout().passiveCapacity() ? t("loadout.empty") : t("loadout.locked"))
+                tile = kit.box(i < passiveCapacity() ? t("loadout.empty") : t("loadout.locked"))
                     .fill(UiSkin.PANEL_LIGHT);
             }
             tile.setBounds(x, y, 160, 136);
@@ -545,6 +571,8 @@ public final class CombatScreen extends BaseScreen {
         if (selected != null) {
             clearSelection();
             refresh();
+        } else if (isSandbox()) {
+            openSandboxPause();
         } else {
             PauseMenu.open(this);
         }
@@ -668,6 +696,10 @@ public final class CombatScreen extends BaseScreen {
         boolean victory = combat.outcome() == CombatOutcome.VICTORY;
         kit.banner(victory ? t("combat.victory") : t("combat.defeat"), 0f, Math.max(1f, speedScale()));
         stage.addAction(Actions.sequence(Actions.delay(1.1f * Math.max(1f, speedScale())), Actions.run(() -> {
+            if (isSandbox()) {
+                showSandboxResult(victory);
+                return;
+            }
             CombatResolution resolution = combat.toCombatResolution();
             run.resolveCombat(resolution);
             if (run.phase() == RunPhase.COMPLETED) {
@@ -682,6 +714,53 @@ public final class CombatScreen extends BaseScreen {
             save();
             DialogueOverlay.play(this, combat.snapshot().postDialogue(), app::showRun);
         })));
+    }
+
+    private Table sandboxTopBar(ParticipantSnapshot player) {
+        Table bar = new Table(kit.skin());
+        bar.setBackground(ui().fill(UiSkin.PANEL));
+        bar.setBounds(0, UiKit.HEIGHT - RunHud.TOP_BAR_HEIGHT, UiKit.WIDTH, RunHud.TOP_BAR_HEIGHT);
+        bar.pad(0, 20, 0, 20);
+        bar.add(kit.label(t("sandbox.title"), "body")).padRight(28);
+        bar.add(kit.label(text().f("hud.realm", "realm", sandboxConfig.realmLevel()))).padRight(28);
+        bar.add(kit.label(text().f("hud.hp", "hp", player.currentHp(), "max", player.maxHp()))).padRight(28);
+        bar.add(kit.label(t("sandbox.speed") + ": " + RunHud.formatNumber(player.speed()))).padRight(28);
+        if (sandboxConfig.selectedEncounter() != null) {
+            bar.add(kit.label(sandboxConfig.selectedEncounter().encounter().name(), "small-muted"));
+        }
+        bar.add().expandX();
+        bar.add(kit.button(t("sandbox.rematch"), "small", () -> app.showSandboxCombat(sandboxConfig)))
+            .height(48).width(140).padRight(12);
+        bar.add(kit.button(t("sandbox.setup"), "small", app::showCombatSandbox))
+            .height(48).width(130).padRight(12);
+        bar.add(kit.button(t("hud.settings"), "small", this::openSandboxPause))
+            .height(48).width(140);
+        return bar;
+    }
+
+    private void openSandboxPause() {
+        Table panel = kit.panel();
+        panel.defaults().width(420).height(64).pad(8);
+        panel.add(kit.label(t("sandbox.pauseTitle"), "large")).height(56).row();
+        UiKit.Modal[] modal = new UiKit.Modal[1];
+        panel.add(kit.button(t("pause.resume"), () -> modal[0].close())).row();
+        panel.add(kit.button(t("sandbox.rematch"), () -> app.showSandboxCombat(sandboxConfig))).row();
+        panel.add(kit.button(t("sandbox.backToSetup"), app::showCombatSandbox)).row();
+        panel.add(kit.button(t("pause.settings"), this::openSettings)).row();
+        panel.add(kit.button(t("summary.returnToTitle"), app::showTitle)).row();
+        modal[0] = kit.modal(panel, true, true, null);
+    }
+
+    private void showSandboxResult(boolean victory) {
+        Table panel = kit.panel();
+        panel.defaults().pad(8);
+        panel.add(kit.label(victory ? t("sandbox.resultVictory") : t("sandbox.resultDefeat"), "large"))
+            .colspan(2).padBottom(16).row();
+        panel.add(kit.button(t("sandbox.rematch"), () -> app.showSandboxCombat(sandboxConfig)))
+            .width(240).height(64);
+        panel.add(kit.button(t("sandbox.backToSetup"), app::showCombatSandbox))
+            .width(260).height(64);
+        kit.modal(panel, false, false, null);
     }
 
     // ---------------------------------------------------------------- helpers

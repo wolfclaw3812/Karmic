@@ -214,10 +214,46 @@ class FrontendLogicTest {
         assertEquals(List.of(
             "[Bonus — If previous ability matches \"Fire\" and target has at least 2 Poison] Deal 5 damage.",
             "[Bonus — If previous ability was Basic Sword or healed at least 10 HP this turn or target has at least 1 negative status or you have at least 1 Sharpness or you have more Block than the target or your HP is below 50%] Gain 4 Block.",
-            "Applies a lingering trigger effect.",
-            "[Bonus — If ability uses Metal Qi] Gain 3 Block."
+            "Gain 1 stack of Lingering Trigger (at turn start, per stack, removes all stacks on trigger):",
+            "• [Bonus — If ability uses Metal Qi] Gain 3 Block."
         ), expanded.lines());
         assertEquals(Set.of("poison", "sharpness"), expanded.keywords());
+    }
+
+    @Test
+    void abilityDescriberShowsFullHybridLingeringOnlyWhenExpanded(@TempDir Path dir) throws IOException {
+        WarningLog warnings = new WarningLog(dir.resolve("warnings.log"));
+        Path localizationDir = Path.of("..", "data", "localization").normalize();
+        if (!Files.exists(localizationDir)) {
+            localizationDir = Path.of("data", "localization");
+        }
+        Localization en = Localization.load(localizationDir, Locale.ENGLISH,
+            Map.of("ability.test_hybrid.name", "Test Hybrid"), warnings);
+        AbilityDescriber describer = new AbilityDescriber(new UiText(en, Locale.ENGLISH));
+
+        HybridLingeringDefinition hybrid = new HybridLingeringDefinition(
+            "ON_HEALED", 2, HybridScalingMode.FIXED, HybridStackLossRule.onTrigger(1),
+            List.of(
+                new HybridChildEffect("effect_damage", Map.of("amount", 4), HybridChildTargeting.ALL_ENEMIES),
+                new HybridChildEffect("apply_lingering", Map.of("lingeringId", "sharpness", "stacks", 1),
+                    HybridChildTargeting.SELF)
+            )
+        );
+        Ability ability = new Ability(
+            "test_hybrid", "Test Hybrid", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.SELF),
+            List.of(EffectInvocation.hybrid(hybrid, null, null))
+        );
+
+        assertEquals(List.of("Applies a lingering trigger effect."),
+            describer.describe(ability, AbilityDescriber.LiveContext.NONE).lines());
+
+        AbilityDescriber.Description expanded = describer.describe(ability, AbilityDescriber.LiveContext.NONE, true);
+        assertEquals(List.of(
+            "Gain 2 stacks of Lingering Trigger (when healed, fixed, loses 1 stack on trigger):",
+            "• Deal 4 effect damage. (All enemies)",
+            "• Gain 1 Sharpness."
+        ), expanded.lines());
+        assertEquals(Set.of("sharpness"), expanded.keywords());
     }
 
     @Test
@@ -275,13 +311,13 @@ class FrontendLogicTest {
         // attack: ((6 * 1.5) + 2) * 1.5 = 16.5 -> 16
         // defend: 4 * 1.5 = 6
         // scaled sharpness from 10 Block: 10 Sharpness
-        // scaled defend from 8 + 5 Sublimity = 13 * 1.5 = 19, repeated 1 + 2 = 3 times
+        // scaled defend from 8 + 5 Sublimity = 13 * 1.5 = 19, repeated 2 times
         AbilityDescriber.Description current = describer.describe(ability, live);
         assertEquals(List.of(
             "Deal 16 damage.",
             "Gain 6 Block.",
             "Gain 10 Sharpness.",
-            "Gain 19 Block. (×3)"
+            "Gain 19 Block. (×2)"
         ), current.lines());
         assertEquals(Set.of("sharpness"), current.keywords());
 
@@ -291,7 +327,7 @@ class FrontendLogicTest {
             "Deal 6 damage.",
             "Gain 4 Block.",
             "Gain Sharpness (100% of your Block, consumes Block)",
-            "Gain scaled Block (8 + 100% of your Sublimity, max 30, repeats 1 + 1× Transcendance times)"
+            "Gain scaled Block (8 + 100% of your Sublimity, max 30, repeats 1× Transcendance times)"
         ), expanded.lines());
         assertEquals(Set.of("sharpness"), expanded.keywords());
     }

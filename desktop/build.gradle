@@ -31,6 +31,19 @@ tasks.named('run') {
     }
 }
 
+// Developer-only: launch directly into the Combat Sandbox testing screen.
+tasks.register('combatSandbox', JavaExec) {
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'karmic.desktop.DesktopLauncher'
+    workingDir = rootProject.projectDir
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
+        jvmArgs '-XstartOnFirstThread'
+    }
+    args '--combat-sandbox'
+}
+
 // Developer-only: scripted screen walkthrough that writes screenshots to desktop/build/ui-tour.
 tasks.register('uiTour', JavaExec) {
     dependsOn tasks.named('testClasses')

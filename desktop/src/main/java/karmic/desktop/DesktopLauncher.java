@@ -12,16 +12,18 @@ import java.nio.file.Path;
 public final class DesktopLauncher {
     private static final String PROJECT_ROOT_PROPERTY = "karmic.projectRoot";
     private static final String SMOKE_TEST_FRAMES_PROPERTY = "karmic.smokeTestFrames";
+    private static final String COMBAT_SANDBOX_PROPERTY = "karmic.combatSandbox";
 
     private DesktopLauncher() {}
 
     public static void main(String[] args) {
         Path projectRoot = resolveProjectRoot(args, Path.of("").toAbsolutePath().normalize());
         int autoExitFrames = resolveAutoExitFrames(args);
+        boolean combatSandbox = resolveCombatSandbox(args);
         GameSettings settings = new SettingsStore(projectRoot.resolve("saves").resolve("settings.json")).load();
 
         Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
-        config.setTitle("Karmic");
+        config.setTitle(combatSandbox ? "Karmic — Combat Sandbox" : "Karmic");
         if (settings.windowMode == GameSettings.WindowMode.BORDERLESS) {
             Graphics.DisplayMode mode = Lwjgl3ApplicationConfiguration.getDisplayMode();
             config.setDecorated(false);
@@ -35,7 +37,7 @@ public final class DesktopLauncher {
         config.useVsync(true);
         config.setForegroundFPS(60);
 
-        new Lwjgl3Application(new KarmicDesktopApp(projectRoot, autoExitFrames), config);
+        new Lwjgl3Application(new KarmicDesktopApp(projectRoot, autoExitFrames, combatSandbox), config);
     }
 
     static Path resolveProjectRoot(String[] args, Path workingDirectory) {
@@ -73,6 +75,15 @@ public final class DesktopLauncher {
             return parseNonNegativeInt(propertyFrames, SMOKE_TEST_FRAMES_PROPERTY);
         }
         return 0;
+    }
+
+    static boolean resolveCombatSandbox(String[] args) {
+        for (String arg : args) {
+            if ("--combat-sandbox".equals(arg) || "--sandbox".equals(arg)) {
+                return true;
+            }
+        }
+        return Boolean.parseBoolean(System.getProperty(COMBAT_SANDBOX_PROPERTY, "false"));
     }
 
     private static int parseNonNegativeInt(String value, String source) {

@@ -811,7 +811,7 @@ public final class BuiltInCombatEffects {
                 double val = actor == null
                     ? 0.0
                     : measureParticipantMetric(context, actor, repeatMetric.trim().toUpperCase(java.util.Locale.ROOT));
-                return 1 + Math.max(0, (int) Math.floor(val * repeatMult));
+                return Math.max(0, (int) Math.floor(val * repeatMult));
             }
 
             private double computeScaledAmount(double base, double metricValue, double scale, Double cap) {
@@ -930,6 +930,7 @@ public final class BuiltInCombatEffects {
                 String metric
             ) {
                 return switch (metric) {
+                    case "ONE" -> 1.0;
                     case "BLOCK" -> participant.block();
                     case "CURRENT_HP" -> participant.currentHp();
                     case "MAX_HP" -> participant.maxHp();

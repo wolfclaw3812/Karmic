@@ -28,6 +28,7 @@ public final class TitleScreen extends BaseScreen {
         menu.add(kit.button(t("title.history"), app::showHistory)).row();
         menu.add(kit.button(t("title.settings"), this::openSettings)).row();
         if (ctx.settings().developerMode) {
+            menu.add(kit.button(t("sandbox.button"), app::showCombatSandbox)).row();
             menu.add(kit.button(t("dev.button"), this::openDevTools)).row();
         }
         menu.add(kit.button(t("title.quit"), () -> Gdx.app.exit())).row();

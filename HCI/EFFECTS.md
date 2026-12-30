@@ -127,11 +127,11 @@ Status effects carry explicit `POSITIVE` or `NEGATIVE` polarity and are capped a
 - **Parameters:**
   - `effect`: Target immediate effect to run (`attack`, `defend`, `effect_damage`, `direct_hp`, `modify_max_hp`, `permanent_max_hp`, `apply_status`, `remove_status`, `remove_block`, `gain_qi`, `draw_qi`, `apply_lingering`, `remove_lingering`). Additional target-effect params (`statusId`, `element`, `lingeringId`) are passed through as needed.
   - `source`: Which combatant(s) to measure (`SELF`, `TARGET`, `ALL_ENEMIES`, `ALL_ALLIES`). `TARGET` evaluates each resolved target individually (falling back to the card's chosen target(s) when `targeting` is overridden to `SELF`).
-  - `metric`: What to measure (`BLOCK`, `CURRENT_HP`, `MAX_HP`, `MISSING_HP`, `CURRENT_HP_DIFF`, `MAX_HP_DIFF`, `MAX_ENEMY_HP_LOSS`, `EVENT_AMOUNT`, `TOTAL_QI`, `ELEMENT_QI`, `STATUS_STACKS`, `POSITIVE_STATUS_TYPES`, `NEGATIVE_STATUS_TYPES`, `POSITIVE_STATUS_STACKS`, `NEGATIVE_STATUS_STACKS`, `LINGERING_STACKS`, `SUBLIMITY`, `ADAMANCE`, `TRANSCENDANCE`). Use `metricElement`, `metricStatusId`, or `metricLingeringId` when measuring a different element/status/lingering ID than the output effect uses.
+  - `metric`: What to measure (`BLOCK`, `CURRENT_HP`, `MAX_HP`, `MISSING_HP`, `CURRENT_HP_DIFF`, `MAX_HP_DIFF`, `MAX_ENEMY_HP_LOSS`, `EVENT_AMOUNT`, `TOTAL_QI`, `ELEMENT_QI`, `STATUS_STACKS`, `POSITIVE_STATUS_TYPES`, `NEGATIVE_STATUS_TYPES`, `POSITIVE_STATUS_STACKS`, `NEGATIVE_STATUS_STACKS`, `LINGERING_STACKS`, `SUBLIMITY`, `ADAMANCE`, `TRANSCENDANCE`, `ONE`). Use `metricElement`, `metricStatusId`, or `metricLingeringId` when measuring a different element/status/lingering ID than the output effect uses.
   - `percent` / `multiplier` *(optional, defaults to `100%` / `1.0`)*: Scale factor applied to the measured metric.
   - `base` *(optional, default `0`)* and `cap` *(optional)*: Flat offset added after scaling and optional maximum clamp.
   - `consumeMetric` *(optional boolean, default `false`)*: When `true` with `BLOCK`, `STATUS_STACKS`, `LINGERING_STACKS`, `ELEMENT_QI`, or `TOTAL_QI`, consumes the measured resource after reading it.
-  - `repeatMetric` and `repeatMultiplier` *(optional)*: Executes the scaled effect `1 + floor(repeatMetricValue * repeatMultiplier)` times (measured on `SELF`, defaulting `repeatMultiplier` to `1.0`).
+  - `repeatMetric` and `repeatMultiplier` *(optional)*: Executes the scaled effect `floor(repeatMetricValue * repeatMultiplier)` times (measured on `SELF`, defaulting `repeatMultiplier` to `1.0`).
 
 ---
 

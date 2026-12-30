@@ -506,3 +506,20 @@ test("abilities can be reordered via sidebar up/down arrows, drag-and-drop, and 
   );
   assert.equal(vm.runInContext("selectedIndex", context), 0);
 });
+
+test("scaled_effect accepts ONE for metric and repeatMetric in editor and validation", () => {
+  const context = harness(["sharpness"]);
+  const effects = [{ id: "scaled_effect", effect: "attack", source: "SELF", metric: "ONE", multiplier: 4, repeatMetric: "ONE", repeatMultiplier: 2 }];
+  const main = new Element();
+  context.renderEffects(effects, "Effects", main);
+  const box = main.children[0].querySelector(".effects").children[0];
+  assert.match(box.innerHTML, /<option value="ONE" selected>ONE<\/option>/);
+
+  context.validOneDoc = {
+    abilities: [
+      { id: "multi", name: "Multi", type: "ACTIVE", cost: [], effects }
+    ]
+  };
+  vm.runInContext("docRoot = validOneDoc;", context);
+  assert.equal(context.validate().length, 0);
+});

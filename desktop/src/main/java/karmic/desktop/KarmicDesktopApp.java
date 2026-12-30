@@ -8,7 +8,9 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.utils.ScreenUtils;
 import karmic.combat.CombatSession;
 import karmic.data.EngineDataBootstrap;
+import karmic.desktop.game.CombatSandboxConfig;
 import karmic.desktop.game.GameContext;
+import karmic.desktop.screens.CombatSandboxScreen;
 import karmic.desktop.screens.CombatScreen;
 import karmic.desktop.screens.HistoryScreen;
 import karmic.desktop.screens.PreRunScreen;
@@ -30,22 +32,29 @@ import java.util.Objects;
 public final class KarmicDesktopApp extends Game {
     private final Path projectRoot;
     private final int autoExitAfterFrames;
+    private final boolean startInCombatSandbox;
 
     private EngineDataBootstrap bootstrap;
     private GameContext context;
     private UiSkin skin;
+    private CombatSandboxConfig sandboxConfig;
     private int renderedFrames;
 
     public KarmicDesktopApp(Path projectRoot) {
-        this(projectRoot, 0);
+        this(projectRoot, 0, false);
     }
 
     public KarmicDesktopApp(Path projectRoot, int autoExitAfterFrames) {
+        this(projectRoot, autoExitAfterFrames, false);
+    }
+
+    public KarmicDesktopApp(Path projectRoot, int autoExitAfterFrames, boolean startInCombatSandbox) {
         this.projectRoot = Objects.requireNonNull(projectRoot, "projectRoot");
         if (autoExitAfterFrames < 0) {
             throw new IllegalArgumentException("autoExitAfterFrames must be >= 0");
         }
         this.autoExitAfterFrames = autoExitAfterFrames;
+        this.startInCombatSandbox = startInCombatSandbox;
     }
 
     public static EffectRegistries.Definitions bootstrapDefinitions() {
@@ -69,7 +78,11 @@ public final class KarmicDesktopApp extends Game {
         skin = new UiSkin(projectRoot);
         Gdx.app.log("Karmic", "UI font: " + skin.fontSource());
         applyWindowSettings(context.settings());
-        showTitle();
+        if (startInCombatSandbox) {
+            showCombatSandbox();
+        } else {
+            showTitle();
+        }
     }
 
     public GameContext context() {
@@ -138,6 +151,19 @@ public final class KarmicDesktopApp extends Game {
 
     public void showCombat(CombatSession combat) {
         switchTo(new CombatScreen(this, combat));
+    }
+
+    public void showCombatSandbox() {
+        if (sandboxConfig == null) {
+            sandboxConfig = CombatSandboxConfig.defaults(bootstrap);
+        }
+        switchTo(new CombatSandboxScreen(this, sandboxConfig));
+    }
+
+    public void showSandboxCombat(CombatSandboxConfig config) {
+        this.sandboxConfig = Objects.requireNonNull(config, "config must not be null");
+        CombatSession session = config.createCombatSession(bootstrap, System.nanoTime());
+        switchTo(new CombatScreen(this, session, config));
     }
 
     public void showHistory() {

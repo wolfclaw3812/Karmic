@@ -99,6 +99,65 @@ class PlaytestingUiTest {
         assertNull(failure.get());
     }
 
+    @Test
+    void combatSandboxScreenLaunchesFightAndReturnsToSetupWithoutCrashing(@TempDir Path tempRoot) throws Exception {
+        Path root = Files.isDirectory(Path.of("data")) ? Path.of("").toAbsolutePath() : Path.of("..").toAbsolutePath().normalize();
+        copyDir(root.resolve("data"), tempRoot.resolve("data"));
+        Files.createDirectories(tempRoot.resolve("saves"));
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
+        config.setTitle("Sandbox Repro");
+        config.setWindowedMode(1280, 720);
+        config.setInitialVisible(false);
+        KarmicDesktopApp app = new KarmicDesktopApp(tempRoot, 0, true);
+        new Lwjgl3Application(new ApplicationAdapter() {
+            int frame = 0;
+
+            @Override
+            public void create() {
+                try {
+                    app.create();
+                    assertTrue(app.getScreen() instanceof CombatSandboxScreen);
+                } catch (Throwable t) {
+                    failure.set(t);
+                    Gdx.app.exit();
+                }
+            }
+
+            @Override
+            public void render() {
+                try {
+                    frame++;
+                    if (frame == 2) {
+                        clickButton(((BaseScreen) app.getScreen()).stage, "3");
+                    } else if (frame == 4) {
+                        clickButton(((BaseScreen) app.getScreen()).stage, "Start Fight");
+                    } else if (frame == 8) {
+                        assertTrue(app.getScreen() instanceof CombatScreen);
+                        clickButton(((BaseScreen) app.getScreen()).stage, "Setup");
+                    } else if (frame == 11) {
+                        assertTrue(app.getScreen() instanceof CombatSandboxScreen);
+                        Gdx.app.exit();
+                        return;
+                    }
+                    app.render();
+                } catch (Throwable t) {
+                    failure.set(t);
+                    Gdx.app.exit();
+                }
+            }
+
+            @Override
+            public void dispose() {
+                app.dispose();
+            }
+        }, config);
+        if (failure.get() != null) {
+            throw new AssertionError("Crash during Combat Sandbox flow: " + failure.get(), failure.get());
+        }
+        assertNull(failure.get());
+    }
+
     private static void clickButton(Stage stage, String text) {
         TextButton button = findButton(stage.getRoot(), text);
         if (button == null) {

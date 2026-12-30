@@ -14,6 +14,9 @@ import karmic.engine.EngineContracts.EffectInvocation;
 import karmic.engine.EngineContracts.Element;
 import karmic.engine.EngineContracts.HealedThisTurnCondition;
 import karmic.engine.EngineContracts.HybridChildEffect;
+import karmic.engine.EngineContracts.HybridChildTargeting;
+import karmic.engine.EngineContracts.HybridLingeringDefinition;
+import karmic.engine.EngineContracts.HybridStackLossRule;
 import karmic.engine.EngineContracts.ParticipantHasStatusCondition;
 import karmic.engine.EngineContracts.ParticipantHpPercentCondition;
 import karmic.engine.EngineContracts.PreviousAbilityCondition;
@@ -86,6 +89,20 @@ public final class AbilityDescriber {
         List<String> lines = new ArrayList<>();
         Set<String> keywords = new LinkedHashSet<>();
         for (EffectInvocation effect : ability.effects()) {
+            if (expanded && effect.hybridLingering() != null) {
+                HybridLingeringDefinition hybrid = effect.hybridLingering();
+                String header = describeHybridHeader(hybrid);
+                if (effect.hasBonusConditions()) {
+                    header = text.f("effect.bonusWithCondition",
+                        "condition", describeConditionGroup(effect.bonusConditions(), keywords),
+                        "effect", header);
+                }
+                lines.add(header);
+                for (HybridChildEffect child : hybrid.effects()) {
+                    lines.add(describeHybridChild(child, keywords));
+                }
+                continue;
+            }
             String line = describeEffect(effect.effectId(), effect.params(), context, expanded, keywords);
             if (effect.hasBonusConditions()) {
                 line = expanded
@@ -95,16 +112,6 @@ public final class AbilityDescriber {
                     : text.t("effect.bonusPrefix") + " " + line;
             }
             lines.add(line);
-            if (expanded && effect.hybridLingering() != null) {
-                for (HybridChildEffect child : effect.hybridLingering().effects()) {
-                    if (child.bonusConditions() != null && !child.bonusConditions().isEmpty()) {
-                        String childLine = describeEffect(child.effectId(), child.params(), context, true, keywords);
-                        lines.add(text.f("effect.bonusWithCondition",
-                            "condition", describeConditionGroup(child.bonusConditions(), keywords),
-                            "effect", childLine));
-                    }
-                }
-            }
         }
         for (UseCondition condition : ability.useConditions()) {
             lines.add(text.t("ability.use." + condition.jsonKey()));
@@ -347,6 +354,7 @@ public final class AbilityDescriber {
 
     private String describeMetric(String metric, Map<String, Object> params) {
         return switch (metric) {
+            case "ONE" -> "1";
             case "ELEMENT_QI" -> {
                 Object elem = params.get("metricElement") != null ? params.get("metricElement") : params.get("element");
                 yield text.f("scaled.metric.element_qi", "element", elementName(elem));
@@ -394,7 +402,7 @@ public final class AbilityDescriber {
             return null;
         }
         double mult = params.containsKey("repeatMultiplier") ? number(params.get("repeatMultiplier")) : 1.0;
-        return 1 + Math.max(0, (int) Math.floor(val * mult));
+        return Math.max(0, (int) Math.floor(val * mult));
     }
 
     private static Double measureSourceMetric(
@@ -403,6 +411,9 @@ public final class AbilityDescriber {
         String metric,
         LiveContext live
     ) {
+        if ("ONE".equals(metric)) {
+            return 1.0;
+        }
         if ("EVENT_AMOUNT".equals(metric)) {
             return null;
         }
@@ -452,6 +463,7 @@ public final class AbilityDescriber {
         LiveContext live
     ) {
         return switch (metric) {
+            case "ONE" -> 1.0;
             case "BLOCK" -> (double) participant.block();
             case "CURRENT_HP" -> (double) participant.currentHp();
             case "MAX_HP" -> (double) participant.maxHp();
@@ -507,6 +519,57 @@ public final class AbilityDescriber {
 
     private static String formatNumber(double value) {
         return value == Math.floor(value) ? String.valueOf((long) value) : String.valueOf(value);
+    }
+
+    private String describeHybridHeader(HybridLingeringDefinition hybrid) {
+        String trigger = describeHybridEvent(hybrid.triggerEvent());
+        String scaling = text.t("hybrid.scaling." + hybrid.scaling().name().toLowerCase(Locale.ROOT));
+        String decay = describeHybridStackLoss(hybrid.stackLoss());
+        return text.f("hybrid.header",
+            "stacks", hybrid.stacks(),
+            "trigger", trigger,
+            "scaling", scaling,
+            "decay", decay);
+    }
+
+    private String describeHybridChild(HybridChildEffect child, Set<String> keywords) {
+        String childEffect = describeEffect(child.effectId(), child.params(), LiveContext.NONE, true, keywords);
+        if (child.bonusConditions() != null && !child.bonusConditions().isEmpty()) {
+            childEffect = text.f("effect.bonusWithCondition",
+                "condition", describeConditionGroup(child.bonusConditions(), keywords),
+                "effect", childEffect);
+        }
+        if (child.targeting() != HybridChildTargeting.SELF) {
+            String target = text.t("hybrid.target." + child.targeting().name().toLowerCase(Locale.ROOT));
+            return text.f("hybrid.childWithTarget", "effect", childEffect, "target", target);
+        }
+        return text.f("hybrid.child", "effect", childEffect);
+    }
+
+    private String describeHybridStackLoss(HybridStackLossRule rule) {
+        return switch (rule.kind()) {
+            case NONE -> text.t("hybrid.loss.none");
+            case ON_TRIGGER -> rule.removeAll()
+                ? text.t("hybrid.loss.on_trigger.all")
+                : text.f("hybrid.loss.on_trigger.amount", "amount", rule.amount());
+            case TURN_START -> rule.removeAll()
+                ? text.t("hybrid.loss.turn_start.all")
+                : text.f("hybrid.loss.turn_start.amount", "amount", rule.amount());
+            case TURN_END -> rule.removeAll()
+                ? text.t("hybrid.loss.turn_end.all")
+                : text.f("hybrid.loss.turn_end.amount", "amount", rule.amount());
+            case ON_EVENT -> {
+                String event = describeHybridEvent(rule.event());
+                yield rule.removeAll()
+                    ? text.f("hybrid.loss.on_event.all", "event", event)
+                    : text.f("hybrid.loss.on_event.amount", "amount", rule.amount(), "event", event);
+            }
+        };
+    }
+
+    private String describeHybridEvent(String event) {
+        String key = "hybrid.event." + event.trim().toLowerCase(Locale.ROOT);
+        return text.has(key) ? text.t(key) : event;
     }
 
     private String describeConditionGroup(BonusConditionGroup group, Set<String> keywords) {

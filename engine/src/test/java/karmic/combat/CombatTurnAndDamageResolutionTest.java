@@ -1711,9 +1711,9 @@ class CombatTurnAndDamageResolutionTest {
         session.activatePlayerAbility("echo_loss", null);
         assertEquals(65, session.player().maxHp());
 
-        // 5. Spirit barrage on entity 2 (95 HP): Transcendance=4 * 0.5 = 2 extra repeats (3 total hits) of (4+6)*1.5 = 15 = 45 damage -> 50 HP!
+        // 5. Spirit barrage on entity 2 (95 HP): Transcendance=4 * 0.5 = 2 total hits of (4+6)*1.5 = 15 = 30 damage -> 65 HP!
         session.activatePlayerAbility("spirit_barrage", 2);
-        assertEquals(50, session.participant(2).currentHp());
+        assertEquals(65, session.participant(2).currentHp());
     }
 
     @Test
@@ -1872,5 +1872,56 @@ class CombatTurnAndDamageResolutionTest {
         );
         assertEquals(List.of(), loaded.invalidEntries(), () -> "Invalid abilities: " + loaded.invalidEntries());
         assertEquals(91, loaded.validEntries().size());
+    }
+
+    @Test
+    void scaledEffectRepeatMetricOneRepeatsAttackByRepeatMultiplier() {
+        EffectRegistries registries = new EffectRegistries();
+        registries.initialize(BuiltInCombatEffects.defaultDefinitions());
+
+        Ability repeatTwice = new Ability(
+            "repeat_twice", "Repeat Twice", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("scaled_effect", Map.of(
+                "effect", "attack",
+                "source", "SELF",
+                "metric", "ONE",
+                "multiplier", 4,
+                "repeatMetric", "ONE",
+                "repeatMultiplier", 1
+            )))
+        );
+        Ability repeatThrice = new Ability(
+            "repeat_thrice", "Repeat Thrice", AbilityType.ACTIVE, List.of(), Set.of(TargetingRule.TARGET_ENEMY),
+            List.of(EffectInvocation.of("scaled_effect", Map.of(
+                "effect", "attack",
+                "source", "SELF",
+                "metric", "ONE",
+                "multiplier", 3,
+                "repeatMetric", "ONE",
+                "repeatMultiplier", 2
+            )))
+        );
+
+        PlayerCombatSetup player = new PlayerCombatSetup(
+            "Hero", 100, 100, 100.0, Map.of(), 0,
+            List.of(repeatTwice, repeatThrice), List.of()
+        );
+        EnemyTemplate enemy = new EnemyTemplate(1, "Dummy", 100, 10.0, Map.of(), 0, List.of(), List.of());
+        EnemyEncounterDefinition encounter = new EnemyEncounterDefinition(
+            1, "ONE Repeat Test", 10, List.of(new EnemySpawn(1, 1)), List.of(), List.of()
+        );
+
+        CombatSession session = new CombatSession(
+            DEFAULT_CONFIG, registries, new GameRandom(51L), player, encounter, Map.of(1, enemy)
+        );
+        session.startCombat();
+
+        // repeatMultiplier=1 -> floor(1 * 1) = 1 hit of 4 = 4 damage (100 -> 96).
+        session.activatePlayerAbility("repeat_twice", 1);
+        assertEquals(96, session.participant(1).currentHp());
+
+        // repeatMultiplier=2 -> floor(1 * 2) = 2 hits of 3 = 6 damage (96 -> 90).
+        session.activatePlayerAbility("repeat_thrice", 1);
+        assertEquals(90, session.participant(1).currentHp());
     }
 }
