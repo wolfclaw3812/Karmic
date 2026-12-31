@@ -5,27 +5,34 @@ Creation: the five elements will have the creation cycle, where if A is created 
 Mono: most likely two or three abilities, used as often as possible. That's fine. 
 The non-elemental styles, in general, don't demand specific elemental Qi to be used(with a few exceptions), while Elemental universally require their own elemental Qi to use, and probably a majority of the Qi cost to be its own element. 
 
+**Balance**
+Elemental cards should cost at least 50% their own element's qi. For instance, a Wood card costing 8 qi would cost 4 or more Qi. 
+Non-elemental cards(sword, body, spirit etc.) should cost ceil(R/2) types of Qi, where R is the realm of the card
+Realm 1 cards should cost 2~3 Qi. They should be extremely basic stats. Bonus effects should be more basic stats. 
+Realm 2 cards should cost 4~6 Qi. 
+Realm 3 cards should cost 6~8 Qi. 
+Realm 4 cards should cost 8~10 Qi. 
+Realm 5 cards should cost 10~12 Qi. 
+Any abilities that generate Qi should be once-per-turn at minimum, and once-per-combat if it generates a particularly large amount of Qi. 
+
 **Numbers**
 Realm 1 cards should have a numerical stat of 6. 
 Realm 2 cards should have a numerical stat of 10. 
 Realm 3 cards should have a numerical stat of 16. 
 There are no restrictions on Realm 4 or Realm 5 cards. 
-Realm 4 cards should consume 3 or more total qi, unless the effect is purposefully weak. 
-Realm 5 cards should consume 4 or more total qi, unless the effect is purposefully weak. 
 Being an elemental card counts as -1. 
 Every point of attack or effect damage counts as +1. 
 Every point of enemy health drain counts as +1.25. 
 Every point of healing counts as +1. 
 Every point of self-damage, including self drain, counts as -1. 
 Every point of block counts as +0.75. 
-Every net Qi an ability consumes is -1. 
+Every net Qi an ability consumes is -2. 
 Every condition counts as -2. 
 Every extra attack after the first counts as +1. 
 Every point of sharpness or next_attack_up counts as +1. 
 Every stack of a potency-based stackable negative status effect counts as -2 if applied to self, or +2 if applied to enemy. 
 Every stack of a duration-based stackable negative effect counts as -1 if applied to self, or +1 if applied to enemy. 
 Being a Spirit card counts as +3. 
-
 
 **Metal**
 High, single-instance damage.
@@ -50,7 +57,7 @@ High realm mono: Strength stacking
 Direct health drain. 
 Low realm specialty: attacks mixed with health drain, or drain self health
 High realm mono: decrease maximum health when draining health
-High realm creation: attacks are changed to draining health
+High realm creation: attacks reduce maximum health down to current health if wood
 Restriction: Fire cards do not have any form of surviveability, whether in healing or block
 
 **Earth**

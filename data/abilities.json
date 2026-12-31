@@ -2152,6 +2152,43 @@
       "realm": 5
     },
     {
+      "id": "sword_5_sword_spirit_burst",
+      "name": "Sword Spirit Burst",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 2
+        },
+        {
+          "kind": "ANY",
+          "amount": 2
+        },
+        {
+          "kind": "ANY",
+          "amount": 2
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "scaled_effect",
+          "effect": "apply_lingering",
+          "source": "SELF",
+          "metric": "LINGERING_STACKS",
+          "percent": 50,
+          "lingeringId": "next_attack_damage",
+          "metricLingeringId": "next_attack_damage"
+        }
+      ],
+      "realm": 5,
+      "use_conditions": [
+        "once_per_turn"
+      ]
+    },
+    {
       "id": "sword_sp_divine_light",
       "name": "Divine Light",
       "type": "ACTIVE",
@@ -2588,6 +2625,50 @@
         "once_per_combat"
       ],
       "realm": 2
+    },
+    {
+      "id": "wood_3_verdant_vigor",
+      "name": "Wood Art: Verdant Vigor",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ELEMENT",
+          "amount": 4,
+          "element": "wood"
+        },
+        {
+          "kind": "ANY",
+          "amount": 3
+        }
+      ],
+      "targetingRules": [
+        "SELF"
+      ],
+      "effects": [
+        {
+          "id": "direct_hp",
+          "amount": 8
+        },
+        {
+          "id": "apply_status",
+          "statusId": "strength",
+          "stacks": 3
+        },
+        {
+          "id": "apply_status",
+          "statusId": "strength",
+          "stacks": 3,
+          "bonusConditions": {
+            "combinator": "OR",
+            "conditions": [
+              {
+                "type": "ID_CONTAINS",
+                "value": "water"
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "id": "wood_4_entangling_vine",

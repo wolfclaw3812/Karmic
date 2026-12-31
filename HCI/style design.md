@@ -36,15 +36,15 @@ Realm 5 cards should consume 10~14 qi.
 If a card is meant to have absurdly powerful effects, or if the high cost is part of the flavor, then it may ignore these constraints. 
 
 **Realm Differences**
-Realm 1 cards should be simple X of this, Y of that effects. 
+Realm 1 cards should be simple X of this, Y of that effects. Bonus effects are basic numerical changes. 
 Realm 2 cards will be similar to Realm 1 cards, but with careful use of bonus effects that are more impactful. 
 Realm 3 cards may begin to taken on the properties of higher realm cards. 
 Realm 4 cards will all use scaling effects, but have low efficiency. 
-Realm 5 cards are meant to be unique capstones that either fix the lower efficiency of lower realm cards, or are a powerful launcher for the entire style. 
+Realm 5 cards are meant to be unique capstones that either fix the lower efficiency of lower realm cards, or are a powerful endpoint for the entire style. 
 
 **Metal**
 High, single-instance damage.
-Low realm: higher base damage
+Low realm: higher base damage, and generate sharpness after the attack
 High realm creation: block conversion to sharpness
 High realm mono: using Metal abilities generates extra sharpness
 Restrictions: all low realm Metal cards have attack
@@ -65,25 +65,25 @@ High realm mono: Strength stacking
 Direct health drain. 
 Low realm specialty: attacks mixed with health drain, or drain self health
 High realm mono: decrease maximum health when draining health
-High realm creation: attacks are changed to draining health
+High realm creation: makes attacks along with health drain
 Restriction: Fire cards do not have any form of surviveability, whether in healing or block
 
 **Earth**
 Block and counter-attacking. 
-Low realm specialty: deal more damage if self has more block than opponent
+Low realm specialty: both attack and block on the same card
 High realm mono: deal damage based on block, whether current, lost, or gaining
 High realm creation: gain block based on difference in current health or maximum health
-Restriction: Earth cards do not have any attack
+Restriction: low realm Earth cards cost 1 more qi than other elements
 
 **Sword**
 Has multiple distinct playstyles, which are not specifically higher or lower realm, but certainly have a bias in that direction. 
 Lower realms: non-elemental burst damage, based around cards with high hit counts and next_attack_damage. Has fewer cards in higher realms. 
-Higher realms: damage and effects based on amount of total qi. Has fewer cards in lower realms. Example: for every X amount of next_attack_damage, gain some amount of qi
+Higher realms: damage and effects based on amount of total qi, scaled effects consume qi for greater effects. Has fewer cards in lower realms. Example: for every X amount of next_attack_damage, gain some amount of qi
 
 **Body**
 Revolves around self-damage, high base stats, and ferocity. Intentionally stronger early on, but is less effective as the primary power in the deck. 
 Low realms: higher base attack but reduces self health on use, ferocity as a basic damage modifier
-High realms: ferocity as a "spellcasting resource" which can be used to trigger new effects
+High realms: ferocity as a "spellcasting resource" which can be used to trigger new effects.
 
 **Poison**
 Heavy focus on applying negative status effects. 
