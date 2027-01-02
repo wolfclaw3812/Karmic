@@ -2,25 +2,6 @@
   "_TODO": "Define enemy templates referenced by enemyID in data/pools/enemy_encounters_floor*.json.",
   "enemies": [
     {
-      "id": 1,
-      "name": "Unlucky Fool",
-      "maxHp": 20,
-      "speed": 1,
-      "spiritRoots": {
-        "METAL": 1,
-        "WOOD": 1,
-        "WATER": 1,
-        "FIRE": 1,
-        "EARTH": 1
-      },
-      "baseQiDrawCount": 2,
-      "activeAbilities": [
-        "basic_1_attack"
-      ],
-      "passiveAbilities": [],
-      "ai": {}
-    },
-    {
       "id": 2,
       "name": "Wandering Swordsman",
       "maxHp": 50,
@@ -403,9 +384,50 @@
       }
     },
     {
+      "id": 27,
+      "name": "Swordsoul",
+      "maxHp": 60,
+      "speed": 20,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 4,
+      "activeAbilities": [
+        "sword_1_block",
+        "sword_3_cascade"
+      ],
+      "passiveAbilities": [
+        "sword_2_grindstone"
+      ],
+      "realm": 1,
+      "ai": {
+        "mode": "PRIORITY",
+        "rules": [
+          {
+            "combo": [
+              "sword_1_block",
+              "sword_1_block",
+              "sword_3_cascade",
+              "sword_3_cascade",
+              "sword_3_cascade",
+              "sword_3_cascade",
+              "sword_3_cascade",
+              "sword_3_cascade"
+            ],
+            "target": "PLAYER",
+            "requireFullQiUpfront": false
+          }
+        ]
+      }
+    },
+    {
       "id": 10,
       "name": "Elemental Initiate: Fire",
-      "maxHp": 50,
+      "maxHp": 45,
       "speed": 15,
       "spiritRoots": {
         "METAL": 0,
@@ -431,6 +453,9 @@
               "wood_1_fragrance",
               "fire_1_burn"
             ],
+            "when": {
+              "selfHpPercentAbove": 50
+            },
             "target": "PLAYER"
           },
           {
@@ -438,15 +463,10 @@
               "wood_1_fragrance",
               "fire_1_scorch"
             ],
-            "target": "PLAYER"
-          },
-          {
-            "ability": "wood_1_fragrance",
             "when": {
-              "selfHpPercentBelow": 30
+              "selfHpPercentBelow": 50
             },
-            "target": "PLAYER",
-            "maxConsecutive": 1
+            "target": "PLAYER"
           },
           {
             "ability": "fire_1_basic",
@@ -682,6 +702,25 @@
       ],
       "passiveAbilities": [],
       "realm": 5,
+      "ai": {}
+    },
+    {
+      "id": 1,
+      "name": "Unlucky Fool",
+      "maxHp": 20,
+      "speed": 1,
+      "spiritRoots": {
+        "METAL": 1,
+        "WOOD": 1,
+        "WATER": 1,
+        "FIRE": 1,
+        "EARTH": 1
+      },
+      "baseQiDrawCount": 2,
+      "activeAbilities": [
+        "basic_1_attack"
+      ],
+      "passiveAbilities": [],
       "ai": {}
     }
   ]

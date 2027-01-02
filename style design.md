@@ -9,11 +9,11 @@ The non-elemental styles, in general, don't demand specific elemental Qi to be u
 Elemental cards should cost at least 50% their own element's qi. For instance, a Wood card costing 8 qi would cost 4 or more Qi. 
 Non-elemental cards(sword, body, spirit etc.) should cost ceil(R/2) types of Qi, where R is the realm of the card
 Realm 1 cards should cost 2~3 Qi. They should be extremely basic stats. Bonus effects should be more basic stats. 
-Realm 2 cards should cost 4~6 Qi. 
+Realm 2 cards should cost 4~6 Qi. Their primary effects should be basic stats, but their bonus effects may include more advanced effects. 
 Realm 3 cards should cost 6~8 Qi. 
 Realm 4 cards should cost 8~10 Qi. 
 Realm 5 cards should cost 10~12 Qi. 
-Any abilities that generate Qi should be once-per-turn at minimum, and once-per-combat if it generates a particularly large amount of Qi. 
+Any abilities that generate Qi should be once-per-turn at minimum, and once-per-combat if it generates a particularly large amount of Qi. The line should be at double of (the current realm plus cost). 
 
 **Numbers**
 Realm 1 cards should have a numerical stat of 6. 

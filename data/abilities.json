@@ -2037,6 +2037,35 @@
       "realm": 2
     },
     {
+      "id": "sword_3_cascade",
+      "name": "Cascade",
+      "type": "ACTIVE",
+      "cost": [
+        {
+          "kind": "ANY",
+          "amount": 2
+        },
+        {
+          "kind": "ANY",
+          "amount": 2
+        }
+      ],
+      "targetingRules": [
+        "ALL_ENEMIES"
+      ],
+      "effects": [
+        {
+          "id": "scaled_effect",
+          "effect": "effect_damage",
+          "source": "SELF",
+          "metric": "LINGERING_STACKS",
+          "percent": 100,
+          "metricLingeringId": "next_attack_damage"
+        }
+      ],
+      "realm": 3
+    },
+    {
       "id": "sword_3_flower_storm",
       "name": "Flowerstorm",
       "type": "ACTIVE",

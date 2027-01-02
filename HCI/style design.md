@@ -10,15 +10,13 @@ Realm 1 cards should have a numerical stat of 6.
 Realm 2 cards should have a numerical stat of 10. 
 Realm 3 cards should have a numerical stat of 16. 
 There are no restrictions on Realm 4 or Realm 5 cards. 
-Realm 4 cards should consume 3 or more total qi, unless the effect is purposefully weak. 
-Realm 5 cards should consume 4 or more total qi, unless the effect is purposefully weak. 
 Being an elemental card counts as -1. 
 Every point of attack or effect damage counts as +1. 
 Every point of enemy health drain counts as +1.25. 
 Every point of healing counts as +1. 
 Every point of self-damage, including self drain, counts as -1. 
 Every point of block counts as +0.75. 
-Every net Qi an ability consumes is -1. 
+Every net Qi an ability consumes is -2. 
 Every condition counts as -2. 
 Every extra attack after the first counts as +1. 
 Every point of sharpness or next_attack_up counts as +1. 
