@@ -11,7 +11,7 @@ All 19 lifecycle events below are supported as triggers for inline hybrid linger
 | Event | When It Fires | Owner-Matching Rule | Payload Fields | `EVENT_SOURCE` | `EVENT_TARGET` |
 |---|---|---|---|---|---|
 | `ON_COMBAT_START` | Once at combat initialization, after passive abilities auto-activate. | Matches all active (living) participants. | `participantCount` | *(none)* | *(none)* |
-| `ON_TURN_START` | During a participant's turn-start sequence, after statuses, Block halving, and Qi draw. | `actorEntityId == owner` | `actorEntityId` | `actorEntityId` | `actorEntityId` |
+| `ON_TURN_START` | During a participant's turn-start sequence, after statuses, excess Block decay, and Qi draw. | `actorEntityId == owner` | `actorEntityId` | `actorEntityId` | `actorEntityId` |
 | `ON_TURN_END` | During a participant's turn-end sequence, after Qi discard and turn-end status decay. | `actorEntityId == owner` | `actorEntityId` | `actorEntityId` | `actorEntityId` |
 | `ON_ABILITY_ACTIVATED` | When an ability is activated (after Qi payment, before effects execute). | `actorEntityId == owner` | `actorEntityId`, `ability`, `targetEntityIds` | `actorEntityId` | `targetEntityIds` |
 | `ON_ABILITY_RESOLVED` | After an ability finishes resolving all its effects. | `actorEntityId == owner` | `actorEntityId`, `ability`, `performedAttack`, `attackEffectStacks` | `actorEntityId` | `actorEntityId` |
@@ -23,7 +23,7 @@ All 19 lifecycle events below are supported as triggers for inline hybrid linger
 | `ON_HEALED` | When a heal (positive Direct HP change) is attempted, including overheals at full HP. | `targetEntityId == owner` | `sourceEntityId`, `targetEntityId`, `attemptedAmount`, `actualHealed` | `sourceEntityId` | `targetEntityId` |
 | `ON_HP_DRAINED` | When negative Direct HP change is applied by a source (`sourceEntityId >= 0`). | `sourceEntityId == owner` | `sourceEntityId`, `targetEntityId`, `amount` | `sourceEntityId` | `targetEntityId` |
 | `ON_BLOCK_GAINED` | After a participant gains positive Block. | `targetEntityId == owner` | `targetEntityId`, `amount` | `targetEntityId` | `targetEntityId` |
-| `ON_BLOCK_LOST` | After a participant loses positive Block (from damage absorption, turn-start halving, or `remove_block`). | `targetEntityId == owner` | `targetEntityId`, `amount` | `targetEntityId` | `targetEntityId` |
+| `ON_BLOCK_LOST` | After a participant loses positive Block (from damage absorption, turn-start excess Block decay, or `remove_block`). | `targetEntityId == owner` | `targetEntityId`, `amount` | `targetEntityId` | `targetEntityId` |
 | `ON_STATUS_APPLIED` | After a status effect is applied to a target. | `sourceEntityId == owner` | `sourceEntityId`, `targetEntityId`, `statusId`, `polarity`, `addedStacks`, `totalStacks` | `sourceEntityId` | `targetEntityId` |
 | `ON_QI_GAINED` | After `Gain Qi` (including overflow) or for each drawn element where stored Qi was below `max_qi_per_element`. | `participantEntityId == owner` | `participantEntityId`, `element`, `attemptedAmount`, `actualAdded`, `newTotal` | `participantEntityId` | `participantEntityId` |
 | `ON_QI_DRAWN` | After a `Draw Qi` batch completes. | `participantEntityId == owner` | `participantEntityId`, `drawSequence`, `drawnCounts` | `participantEntityId` | `participantEntityId` |

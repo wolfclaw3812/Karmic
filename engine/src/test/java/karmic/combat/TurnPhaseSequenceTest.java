@@ -38,11 +38,11 @@ class TurnPhaseSequenceTest {
         private CombatSession session;
         private List<CombatPresentationEvent> turnStartEvents;
 
-        /** Player ends turn 1 with 10 Block and 3 Poison; turn 2 starts on the player again (Speed 100 vs 10). */
+        /** Player ends turn 1 with 57 Block and 3 Poison at 50 HP; turn 2 starts on the player again (Speed 100 vs 10). */
         private void startSecondPlayerTurn() {
             EffectRegistries registries = registries(
                 List.of(
-                    BuiltInCombatEffects.defend("defend_10", 10),
+                    BuiltInCombatEffects.defend("defend_57", 57),
                     BuiltInCombatEffects.applyStatus("apply_poison_3", "poison", 3)
                 ),
                 List.of(
@@ -62,7 +62,7 @@ class TurnPhaseSequenceTest {
             PlayerCombatSetup player = new PlayerCombatSetup(
                 "Hero", 50, 50, 100.0, Map.of(Element.FIRE, 10), 2,
                 List.of(
-                    activeWithEffectIds("a_defend", TargetingRule.SELF, "defend_10"),
+                    activeWithEffectIds("a_defend", TargetingRule.SELF, "defend_57"),
                     activeWithEffectIds("a_poison", TargetingRule.SELF, "apply_poison_3")
                 ),
                 List.of(passiveWithEffectIds("p_setup", "track_damage_taken", "track_damage_dealt", "turn_start_ping"))
@@ -87,10 +87,11 @@ class TurnPhaseSequenceTest {
         }
 
         @Test
-        void blockIsHalved() {
+        void excessBlockAboveCurrentHpIsHalved() {
             startSecondPlayerTurn();
 
-            assertEquals(5, session.player().block());
+            // HP drops from 50 -> 47 via Poison; excess Block (57 - 47 = 10) halves to 5 -> 52 Block.
+            assertEquals(52, session.player().block());
         }
 
         @Test
@@ -131,6 +132,123 @@ class TurnPhaseSequenceTest {
             assertTrue(damageTakenLingering < blockHalved);
             assertTrue(blockHalved < qiDrawn);
             assertTrue(qiDrawn < turnStartLingering);
+        }
+    }
+
+    @Nested
+    class TurnStartBlockDecay {
+
+        private CombatSession runTurnStartWithBlock(int hp, int block, int poisonStacks, Double decayMultiplierOverride,
+                                                    List<Integer> observedBlockLost,
+                                                    List<CombatPresentationEvent> capturedEvents) {
+            List<CombatEffects.CombatImmediateEffect> immediates = new ArrayList<>();
+            immediates.add(BuiltInCombatEffects.defend("defend_amount", block));
+            if (poisonStacks > 0) {
+                immediates.add(BuiltInCombatEffects.applyStatus("apply_poison", "poison", poisonStacks));
+            }
+            List<CombatEffects.CombatLingeringEffect> lingerings = new ArrayList<>();
+            lingerings.add(lingering("track_block_lost", CombatEvents.ON_BLOCK_LOST, (context, payload) -> {
+                if (payload instanceof CombatEvents.BlockLostPayload lost) {
+                    observedBlockLost.add(lost.amount());
+                }
+            }));
+            List<String> passiveEffectIds = new ArrayList<>(List.of("track_block_lost"));
+            if (decayMultiplierOverride != null) {
+                lingerings.add(new CombatEffects.CombatLingeringEffect() {
+                    @Override
+                    public String id() {
+                        return "decay_override";
+                    }
+
+                    @Override
+                    public String triggerEvent() {
+                        return CombatEvents.ON_TURN_START;
+                    }
+
+                    @Override
+                    public Double blockDecayMultiplier(CombatParticipant owner, int stacks) {
+                        return decayMultiplierOverride;
+                    }
+
+                    @Override
+                    public void onTrigger(CombatEffects.CombatTriggerContext context, Object payload) {
+                    }
+                });
+                passiveEffectIds.add("decay_override");
+            }
+            EffectRegistries registries = registries(
+                immediates,
+                lingerings,
+                List.of(BuiltInCombatEffects.poisonStatus())
+            );
+            List<karmic.engine.EngineContracts.Ability> actives = new ArrayList<>();
+            actives.add(activeWithEffectIds("a_defend", TargetingRule.SELF, "defend_amount"));
+            if (poisonStacks > 0) {
+                actives.add(activeWithEffectIds("a_poison", TargetingRule.SELF, "apply_poison"));
+            }
+            PlayerCombatSetup player = new PlayerCombatSetup(
+                "Hero", hp, hp, 100.0, Map.of(Element.FIRE, 10), 2,
+                actives,
+                List.of(passiveWithEffectIds("p_setup", passiveEffectIds.toArray(String[]::new)))
+            );
+            CombatSession session = startedSession(registries, 11L, player, encounter(1), Map.of(1, dummy(1, 50)));
+            session.activatePlayerAbility("a_defend", null);
+            if (poisonStacks > 0) {
+                session.activatePlayerAbility("a_poison", null);
+            }
+            observedBlockLost.clear();
+            session.drainPresentationEvents();
+
+            session.endPlayerTurn();
+            capturedEvents.addAll(session.drainPresentationEvents());
+            return session;
+        }
+
+        @Test
+        void blockBelowOrEqualToCurrentHpDoesNotDecay() {
+            List<Integer> lostBelow = new ArrayList<>();
+            List<CombatPresentationEvent> eventsBelow = new ArrayList<>();
+            CombatSession below = runTurnStartWithBlock(50, 30, 0, null, lostBelow, eventsBelow);
+            assertEquals(30, below.player().block());
+            assertEquals(List.of(), lostBelow);
+            assertEquals(-1, indexOf(eventsBelow, CombatPresentationEvent.BlockHalved.class));
+
+            List<Integer> lostEqual = new ArrayList<>();
+            List<CombatPresentationEvent> eventsEqual = new ArrayList<>();
+            CombatSession equal = runTurnStartWithBlock(50, 50, 0, null, lostEqual, eventsEqual);
+            assertEquals(50, equal.player().block());
+            assertEquals(List.of(), lostEqual);
+            assertEquals(-1, indexOf(eventsEqual, CombatPresentationEvent.BlockHalved.class));
+        }
+
+        @Test
+        void poisonDroppingHpBelowBlockDecaysOnlyNewExcess() {
+            List<Integer> lost = new ArrayList<>();
+            List<CombatPresentationEvent> events = new ArrayList<>();
+            CombatSession session = runTurnStartWithBlock(50, 50, 3, null, lost, events);
+
+            // Poison lowers HP 50 -> 47, creating 3 excess Block; floor(3 * 0.5) = 1 -> 48 Block (2 lost).
+            assertEquals(47, session.player().currentHp());
+            assertEquals(48, session.player().block());
+            assertEquals(List.of(2), lost);
+            assertTrue(indexOf(events, CombatPresentationEvent.BlockHalved.class) >= 0);
+        }
+
+        @Test
+        void blockDecayMultiplierOverrideAppliesOnlyToExcessAboveCurrentHp() {
+            List<Integer> lostZero = new ArrayList<>();
+            List<CombatPresentationEvent> eventsZero = new ArrayList<>();
+            CombatSession zero = runTurnStartWithBlock(50, 57, 0, 0.0, lostZero, eventsZero);
+            assertEquals(50, zero.player().block());
+            assertEquals(List.of(7), lostZero);
+            assertTrue(indexOf(eventsZero, CombatPresentationEvent.BlockHalved.class) >= 0);
+
+            List<Integer> lostOne = new ArrayList<>();
+            List<CombatPresentationEvent> eventsOne = new ArrayList<>();
+            CombatSession one = runTurnStartWithBlock(50, 57, 0, 1.0, lostOne, eventsOne);
+            assertEquals(57, one.player().block());
+            assertEquals(List.of(), lostOne);
+            assertEquals(-1, indexOf(eventsOne, CombatPresentationEvent.BlockHalved.class));
         }
     }
 

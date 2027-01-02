@@ -1176,11 +1176,13 @@ public final class CombatSession {
                 return;
             }
 
-            // 3. Halve current Block (unless overridden by active lingering effect)
-            if (actor.block() > 0) {
+            // 3. Decay Block above current HP (default: excess halves, unless overridden by active lingering effect)
+            int currentHp = actor.currentHp();
+            if (actor.block() > currentHp) {
                 double multiplier = resolveBlockDecayMultiplier(actor);
                 int before = actor.block();
-                int after = Math.max(0, (int) Math.floor(before * multiplier));
+                int excess = before - currentHp;
+                int after = currentHp + Math.max(0, (int) Math.floor(excess * multiplier));
                 if (after != before) {
                     actor.setBlock(after);
                     emit(new CombatPresentationEvent.BlockHalved(actor.entityId(), before, after));

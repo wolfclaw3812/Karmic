@@ -104,8 +104,9 @@ public final class CombatEffects {
         }
 
         /**
-         * Optional override for turn-start Block decay multiplier (default is 0.5).
-         * Return null to leave default halving unchanged.
+         * Optional override for turn-start excess Block decay multiplier (default is 0.5).
+         * Applies only to Block above the participant's current HP.
+         * Return null to leave default excess halving unchanged.
          */
         default Double blockDecayMultiplier(CombatParticipant owner, int stacks) {
             return null;
